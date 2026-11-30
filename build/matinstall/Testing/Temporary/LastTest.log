@@ -1,0 +1,69 @@
+Start testing: Nov 28 08:34 KST
+----------------------------------------------------------
+1/3 Testing: matinstall
+1/3 Test: matinstall
+Command: "/mnt/c/Users/iris8/Downloads/yes/build/matinstall/matinstall-tests"
+Directory: /mnt/c/Users/iris8/Downloads/yes/build/matinstall
+"matinstall" start time: Nov 28 08:34 KST
+Output:
+----------------------------------------------------------
+Installer backend tests passed
+<end of output>
+Test time =   0.02 sec
+----------------------------------------------------------
+Test Passed.
+"matinstall" end time: Nov 28 08:34 KST
+"matinstall" time elapsed: 00:00:00
+----------------------------------------------------------
+
+2/3 Testing: matinstall_core_tests
+2/3 Test: matinstall_core_tests
+Command: "/mnt/c/Users/iris8/Downloads/yes/build/matinstall/matinstall-core/matinstall-tests/matinstall_core_tests"
+Directory: /mnt/c/Users/iris8/Downloads/yes/build/matinstall/matinstall-core/matinstall-tests
+"matinstall_core_tests" start time: Nov 28 08:34 KST
+Output:
+----------------------------------------------------------
+PASS json_parser
+PASS answer_validation
+PASS uefi_geometry
+PASS bios_geometry
+PASS separate_home
+PASS 4k_alignment
+PASS capacity_and_overflow
+PASS command_generation
+PASS bios_btrfs_home_and_swap
+PASS shell_quoted_configuration
+PASS step_runner_success_cleanup
+PASS step_runner_stops_and_rolls_back
+PASS explicit_unmount_then_cleanup
+PASS lazy_unmount_fallback_and_failure
+PASS gates_and_sensitive_redaction
+PASS real_process_io
+16 tests; 0 failures
+<end of output>
+Test time =   0.01 sec
+----------------------------------------------------------
+Test Passed.
+"matinstall_core_tests" end time: Nov 28 08:34 KST
+"matinstall_core_tests" time elapsed: 00:00:00
+----------------------------------------------------------
+
+3/3 Testing: matinstall_core_cli_safety
+3/3 Test: matinstall_core_cli_safety
+Command: "/usr/bin/python3.10" "/mnt/c/Users/iris8/Downloads/yes/tests/unit/installer/check_cli.py" "/mnt/c/Users/iris8/Downloads/yes/build/matinstall/matinstall-core/matinstall-core" "/mnt/c/Users/iris8/Downloads/yes/tests/unit/installer/../../../installer/matinstall-core/examples/answer.json"
+Directory: /mnt/c/Users/iris8/Downloads/yes/build/matinstall/matinstall-core/matinstall-tests
+"matinstall_core_cli_safety" start time: Nov 28 08:34 KST
+Output:
+----------------------------------------------------------
+validate: 2 partitions; real lsblk probe parsed
+plan (destructive false/true): dry_run=true, password absent, commands present
+run: both missing confirmations refused; nonexistent target/source refused safely
+<end of output>
+Test time =   0.26 sec
+----------------------------------------------------------
+Test Passed.
+"matinstall_core_cli_safety" end time: Nov 28 08:34 KST
+"matinstall_core_cli_safety" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Nov 28 08:34 KST

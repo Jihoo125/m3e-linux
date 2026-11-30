@@ -46,7 +46,7 @@ adding the rest of the distribution.
 ISO SHA-256 for Alpha 0.2.0 (superseded):
 `c7956d6895a15d6449f14e6e73b22b0c7549f31e54400458ad087b518b10a574`.
 Every release is committed and pushed to
-https://github.com/Jihoo125/m3e-linux.git as `Qwen4-Max wooo <jihoo125@j1t.xyz>`
+https://github.com/Jihoo125/m3e-linux.git as `Qwen4-Max wooo <jihoo.lee@jihoo125.it.kr>`
 via `build/release.sh`.
 
 ## Input & cursor correctness — released as Alpha 0.2.1 (2026-11-21)
@@ -66,9 +66,23 @@ unwanted auto-opened apps):
   output, in both UEFI and BIOS QEMU; VMware Workstation boot + input verified
   via `vmrun` + VNC remote display (`build/test-vmware.ps1`).
 
-ISO SHA-256 for Alpha 0.2.1 (current):
+ISO SHA-256 for Alpha 0.2.1 (superseded):
 `c5d2b42c33d477f3a6480614822d8b98aadb05869f5f062afad469ebc1d73886`.
 Release checklist: `docs/ALPHA-0.2.1.md`.
+
+## Installer, desktop interaction & workspaces — released as Alpha 0.3.0 (2026-11-30)
+
+| Area | State | Evidence / command |
+|---|---|---|
+| Graphical installer wizard (`matinstall`) | Implemented + verified | wraps `matinstall-core`; live-ISO launch via desktop menu / Ctrl+Alt+I; dry-run plan + explicit erase confirmation; `ctest --test-dir build/matinstall` |
+| Desktop background interaction | Implemented + verified | right-click M3 context menu (real launches incl. installer), double-click launcher; layer-shell pointer interactivity |
+| Workspace control socket + CLI | Implemented + verified | `$XDG_RUNTIME_DIR/matcomp-control.sock`, `matcompctl status/workspace/next/prev/launch/close`; `build/test-workspaces.sh` |
+| Workspace hotkeys + panel UI | Implemented + verified | Super+Tab / Super+Shift+Tab cycle; panel chips + change OSD in `matshell` |
+| Acceptance with click-through + wizard | Pending | `tests/vm/run-qemu.sh` VNC phases: menu → installer wizard, menu → terminal typing gate, workspace switch gate |
+
+ISO SHA-256 for Alpha 0.3.0 (current):
+`6c21c31e6166e907b614a7e4cb5efced28a9f7ee0e1b6ac9c99c62edc38f948b`.
+Release checklist: `docs/ALPHA-0.3.md`.
 
 ## Next milestone — system integration
 

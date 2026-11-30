@@ -1,0 +1,3 @@
+/mnt/c/Users/iris8/Downloads/yes/build/matcompctl/CMakeFiles/matcompctl.dir
+/mnt/c/Users/iris8/Downloads/yes/build/matcompctl/CMakeFiles/edit_cache.dir
+/mnt/c/Users/iris8/Downloads/yes/build/matcompctl/CMakeFiles/rebuild_cache.dir

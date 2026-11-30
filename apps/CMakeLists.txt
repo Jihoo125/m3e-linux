@@ -9,3 +9,7 @@ add_subdirectory(matsysmon)
 add_subdirectory(matterminal)
 add_subdirectory(mattext)
 add_subdirectory(matview)
+# The graphical installer wizard is developed in parallel; include it once present.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/matinstall/CMakeLists.txt")
+    add_subdirectory(matinstall)
+endif()

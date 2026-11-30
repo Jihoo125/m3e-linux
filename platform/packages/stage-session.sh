@@ -19,12 +19,13 @@ copy_binary "$BUILD_ROOT/matcomp/matcomp"
 copy_binary "$BUILD_ROOT/matsessiond/matsessiond"
 copy_binary "$BUILD_ROOT/matshell/matshell"
 copy_binary "$BUILD_ROOT/qml/bin/matgallery"
-for app in matcalc mattext matsysmon matfiles matsettings matterminal matview matshot matcal; do
+for app in matcalc mattext matsysmon matfiles matsettings matterminal matview matshot matcal matinstall; do
     copy_binary "$BUILD_ROOT/$app/$app"
 done
 if [ -x "$BUILD_ROOT/installer-clean/matinstall-core" ]; then
     copy_binary "$BUILD_ROOT/installer-clean/matinstall-core"
 fi
+copy_binary "$BUILD_ROOT/matcompctl/matcompctl"
 
 for file in "$ROOT"/platform/packages/desktop-entries/*.desktop; do
     install -Dm644 "$file" "$STAGING/usr/share/applications/$(basename "$file")"

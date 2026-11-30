@@ -368,7 +368,8 @@ json::Value installation_plan_to_json(const InstallationPlan& plan) {
 }
 
 ExecutionReport execute_installation(const Answer& answer, bool confirmation_flag,
-                                     ProcessRunner& runner, const std::string& requested_log_file) {
+                                     ProcessRunner& runner, const std::string& requested_log_file,
+                                     const LogSink& observer) {
   ExecutionReport report;
   report.log_file = requested_log_file.empty() ? default_log_path() : requested_log_file;
   if (!answer.destructive || !confirmation_flag) {
@@ -377,6 +378,10 @@ ExecutionReport execute_installation(const Answer& answer, bool confirmation_fla
     return report;
   }
   FileLog log;
+  auto sink = [&](const std::string& line) {
+    log.write(line);
+    if (observer) observer(line);
+  };
   try {
     if (::geteuid() != 0) throw ValidationError("root is required; invoke through the polkit system daemon");
     std::error_code ec;
@@ -404,18 +409,17 @@ ExecutionReport execute_installation(const Answer& answer, bool confirmation_fla
     if (ec) throw ValidationError("cannot create log directory");
     ::chmod("/var/log/materialized", 0700);
     log.open(report.log_file);
-    auto sink = [&](const std::string& line) { log.write(line); };
-    log.write("START whole-disk installation; target=" + answer.disk);
+    sink("START whole-disk installation; target=" + answer.disk);
     StepRunReport result = StepRunner(runner, sink).run(plan.steps);
     report.success = result.success && !log.failed();
     report.error = result.error;
     if (log.failed()) report.error += "; installation log write failed";
-    if (result.success) log.write("SUCCESS all commands completed; tracked mounts removed");
-    else log.write("ERROR " + result.error);
+    if (result.success) sink("SUCCESS all commands completed; tracked mounts removed");
+    else sink("ERROR " + result.error);
   } catch (const std::exception& error) {
     report.success = false;
     report.error = error.what();
-    log.write("FATAL " + report.error);
+    sink("FATAL " + report.error);
   }
   return report;
 }

@@ -16,6 +16,7 @@
 #include "theme_controller.hpp"
 #include "device_backend.hpp"
 #include "power_backend.hpp"
+#include "workspace_client.hpp"
 
 int main(int argc, char **argv)
 {
@@ -35,6 +36,7 @@ int main(int argc, char **argv)
     mat::ThemeController theme;
     mat::PowerBackend power;
     mat::DeviceBackend devices;
+    mat::WorkspaceClient workspaces(&shellServices);
     QQuickView view;
     auto *context = view.engine()->rootContext();
     context->setContextProperty(QStringLiteral("themeInterface"), &theme);
@@ -42,6 +44,7 @@ int main(int argc, char **argv)
     context->setContextProperty(QStringLiteral("power"), &power);
     context->setContextProperty(QStringLiteral("applicationModel"), &applications);
     context->setContextProperty(QStringLiteral("notificationServer"), &notifications);
+    context->setContextProperty(QStringLiteral("workspaces"), &workspaces);
     if (qEnvironmentVariableIsSet("QML2_IMPORT_PATH"))
         view.engine()->addImportPath(qEnvironmentVariable("QML2_IMPORT_PATH"));
     if (qEnvironmentVariableIsSet("MAT_WALLPAPER")) applications.setWallpaper(qEnvironmentVariable("MAT_WALLPAPER"));

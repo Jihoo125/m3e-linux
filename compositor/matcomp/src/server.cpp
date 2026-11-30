@@ -1,13 +1,26 @@
 #include "matcomp/server.hpp"
 #include "matcomp/backend.hpp"
+#include "matcomp/control.hpp"
 #include "matcomp/window.hpp"
+#include "xdg-shell-client-protocol.h"
 
 #include <cerrno>
+#include <csignal>
 #include <fcntl.h>
 #include <linux/input-event-codes.h>
+#include <poll.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <wayland-client-core.h>
+#include <wayland-client-protocol.h>
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <functional>
 #include <iostream>
 #include <stdexcept>
 
@@ -15,7 +28,9 @@ namespace matcomp {
 namespace {
 
 void start_client(void* data) {
-    const char* command = static_cast<const char*>(data);
+    // Owns the command copy: keybinding literals and control-socket lines are
+    // both copied here so the idle callback never reads freed caller memory.
+    std::unique_ptr<std::string> command(static_cast<std::string*>(data));
     if (fork() == 0) {
         // App output must not depend on the compositor's stdout pipe (a tee
         // that can die). Write straight to the serial console so failures are
@@ -26,9 +41,11 @@ void start_client(void* data) {
             ::dup2(tty, 2);
             ::close(tty);
         }
-        execl("/bin/sh", "/bin/sh", "-c", command, static_cast<char*>(nullptr));
+        execl("/bin/sh", "/bin/sh", "-c", command->c_str(), static_cast<char*>(nullptr));
         _exit(127);
     }
+    // Reap any finished children so launched apps never become zombies.
+    while (waitpid(-1, nullptr, WNOHANG) > 0) {}
 }
 
 void parse_output_mode(const std::string& text, int& width, int& height, int& refresh) {
@@ -41,10 +58,187 @@ void parse_output_mode(const std::string& text, int& width, int& height, int& re
     if (hz != std::string::npos) refresh = static_cast<int>(std::stof(text.substr(hz + 1)) * 1000);
 }
 
+// ---------------------------------------------------------------------------
+// In-process self-test client. A real Wayland client (wl_display_connect_to_fd
+// over a socketpair fed to wl_client_create) maps one xdg toplevel so the
+// self-test can assert focus and workspace-tree behaviour with a live view.
+// Both ends run on this thread: flush client requests, dispatch the
+// compositor's event loop, then drain client events.
+// ---------------------------------------------------------------------------
+struct SelfTestClient {
+    wl_display* display{nullptr};
+    wl_compositor* compositor{nullptr};
+    xdg_wm_base* wm_base{nullptr};
+    wl_shm* shm{nullptr};
+    wl_surface* surface{nullptr};
+    xdg_surface* xdg_surf{nullptr};
+    xdg_toplevel* toplevel{nullptr};
+    wl_buffer* buffer{nullptr};
+    int buffer_fd{-1};
+    bool configured{false};
+    bool close_requested{false};
+};
+
+void test_registry_global(void* data, wl_registry* registry, uint32_t name, const char* interface, uint32_t) {
+    auto* client = static_cast<SelfTestClient*>(data);
+    // Version 1 of every global is all the test requests need.
+    if (std::strcmp(interface, wl_compositor_interface.name) == 0)
+        client->compositor = static_cast<wl_compositor*>(wl_registry_bind(registry, name, &wl_compositor_interface, 1));
+    else if (std::strcmp(interface, xdg_wm_base_interface.name) == 0)
+        client->wm_base = static_cast<xdg_wm_base*>(wl_registry_bind(registry, name, &xdg_wm_base_interface, 1));
+    else if (std::strcmp(interface, wl_shm_interface.name) == 0)
+        client->shm = static_cast<wl_shm*>(wl_registry_bind(registry, name, &wl_shm_interface, 1));
+}
+void test_registry_global_remove(void*, wl_registry*, uint32_t) {}
+const wl_registry_listener test_registry_listener = {test_registry_global, test_registry_global_remove};
+
+void test_wm_base_ping(void*, xdg_wm_base* base, uint32_t serial) { xdg_wm_base_pong(base, serial); }
+const xdg_wm_base_listener test_wm_base_listener = {.ping = test_wm_base_ping};
+
+void test_xdg_surface_configure(void* data, xdg_surface* surface, uint32_t serial) {
+    static_cast<SelfTestClient*>(data)->configured = true;
+    xdg_surface_ack_configure(surface, serial);
+}
+const xdg_surface_listener test_xdg_surface_listener = {.configure = test_xdg_surface_configure};
+
+void test_toplevel_configure(void*, xdg_toplevel*, int32_t, int32_t, wl_array*) {}
+void test_toplevel_close(void* data, xdg_toplevel*) { static_cast<SelfTestClient*>(data)->close_requested = true; }
+const xdg_toplevel_listener test_toplevel_listener = {.configure = test_toplevel_configure, .close = test_toplevel_close};
+
+// Pumps both ends until done() or the round budget runs out. Client-side
+// events must be read explicitly (dispatch_pending only serves already-read
+// events), using the non-blocking prepare_read/read_events pattern so the
+// compositor's loop can run between iterations.
+bool test_pump(Server& server, wl_display* client_display, const std::function<bool()>& done, int rounds = 500) {
+    for (int i = 0; i < rounds; ++i) {
+        if (done()) return true;
+        if (client_display) {
+            wl_display_flush(client_display);
+            while (wl_display_prepare_read(client_display) != 0)
+                wl_display_dispatch_pending(client_display);
+            pollfd pfd{wl_display_get_fd(client_display), POLLIN, 0};
+            if (poll(&pfd, 1, 0) > 0 && (pfd.revents & POLLIN)) wl_display_read_events(client_display);
+            else wl_display_cancel_read(client_display);
+            wl_display_dispatch_pending(client_display);
+        }
+        wl_event_loop_dispatch(server.event_loop(), 5);
+        // wl_display_run flushes client output after every dispatch; a bare
+        // wl_event_loop_dispatch does not, so do it explicitly here.
+        wl_display_flush_clients(server.display_);
+    }
+    return done();
+}
+
+bool test_client_create_view(Server& server, SelfTestClient& client) {
+    int fds[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fds) < 0) return false;
+    if (!wl_client_create(server.display_, fds[0])) {
+        close(fds[0]);
+        close(fds[1]);
+        return false;
+    }
+    client.display = wl_display_connect_to_fd(fds[1]); // owns fds[1]
+    if (!client.display) return false;
+    wl_registry* registry = wl_display_get_registry(client.display);
+    wl_registry_add_listener(registry, &test_registry_listener, &client);
+    if (!test_pump(server, client.display, [&] { return client.compositor && client.wm_base && client.shm; }))
+        return false;
+    wl_registry_destroy(registry);
+    xdg_wm_base_add_listener(client.wm_base, &test_wm_base_listener, &client);
+    client.surface = wl_compositor_create_surface(client.compositor);
+    client.xdg_surf = xdg_wm_base_get_xdg_surface(client.wm_base, client.surface);
+    xdg_surface_add_listener(client.xdg_surf, &test_xdg_surface_listener, &client);
+    client.toplevel = xdg_surface_get_toplevel(client.xdg_surf);
+    xdg_toplevel_add_listener(client.toplevel, &test_toplevel_listener, &client);
+    xdg_toplevel_set_title(client.toplevel, "matcomp-self-test");
+    xdg_toplevel_set_app_id(client.toplevel, "matcomp-self-test");
+    wl_surface_commit(client.surface); // initial commit: asks for the first configure
+    if (!test_pump(server, client.display, [&] { return client.configured; })) return false;
+    // A 64x64 shm buffer is enough for the surface to map; contents stay zero.
+    constexpr int kSize = 64;
+    client.buffer_fd = memfd_create("matcomp-self-test", MFD_CLOEXEC);
+    if (client.buffer_fd < 0 || ftruncate(client.buffer_fd, kSize * kSize * 4) < 0) return false;
+    wl_shm_pool* pool = wl_shm_create_pool(client.shm, client.buffer_fd, kSize * kSize * 4);
+    client.buffer = wl_shm_pool_create_buffer(pool, 0, kSize, kSize, kSize * 4, WL_SHM_FORMAT_ARGB8888);
+    wl_shm_pool_destroy(pool);
+    wl_surface_attach(client.surface, client.buffer, 0, 0);
+    wl_surface_damage(client.surface, 0, 0, kSize, kSize);
+    wl_surface_commit(client.surface);
+    return test_pump(server, client.display, [&] {
+        return !server.views_.empty() && server.views_.front()->mapped;
+    });
+}
+
+void test_client_destroy(Server& server, SelfTestClient& client) {
+    if (client.buffer) wl_buffer_destroy(client.buffer);
+    if (client.toplevel) xdg_toplevel_destroy(client.toplevel);
+    if (client.xdg_surf) xdg_surface_destroy(client.xdg_surf);
+    if (client.surface) wl_surface_destroy(client.surface);
+    if (client.display) {
+        wl_display_flush(client.display);
+        wl_display_disconnect(client.display); // closes the fd; server drops the client
+        client.display = nullptr;
+    }
+    if (client.buffer_fd >= 0) close(client.buffer_fd);
+    test_pump(server, nullptr, [&] { return server.views_.empty(); }, 200);
+}
+
+// Connects to a real control socket like matcompctl does and checks replies.
+// Uses a private temp runtime dir: the inherited XDG_RUNTIME_DIR may sit on a
+// filesystem that cannot host AF_UNIX sockets (e.g. WSL's /mnt/c).
+bool test_control_socket_io(Server& server) {
+    char dir[] = "/tmp/matcomp-selftest-XXXXXX";
+    if (!mkdtemp(dir)) return false;
+    const char* previous = std::getenv("XDG_RUNTIME_DIR");
+    const std::string saved = previous ? previous : "";
+    setenv("XDG_RUNTIME_DIR", dir, 1);
+    ControlSocket control(server, server.event_loop());
+    const bool started = control.start();
+    if (previous) setenv("XDG_RUNTIME_DIR", saved.c_str(), 1);
+    else unsetenv("XDG_RUNTIME_DIR");
+    if (!started) {
+        rmdir(dir);
+        return false;
+    }
+    const std::string path = std::string(dir) + "/matcomp-control.sock";
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    std::copy(path.begin(), path.end(), addr.sun_path);
+    const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    bool ok = fd >= 0 && connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0;
+    // One command per round trip, exactly like the CLI.
+    const auto round_trip = [&](const std::string& command, const std::string& expected) {
+        if (!ok) return;
+        const std::string line = command + "\n";
+        ok = send(fd, line.data(), line.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(line.size());
+        std::string reply;
+        for (int i = 0; ok && i < 200 && reply.find('\n') == std::string::npos; ++i) {
+            wl_event_loop_dispatch(server.event_loop(), 5);
+            char buffer[256];
+            const ssize_t got = recv(fd, buffer, sizeof(buffer), MSG_DONTWAIT);
+            if (got > 0) reply.append(buffer, static_cast<std::size_t>(got));
+            else if (got < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) ok = false;
+        }
+        ok = ok && reply == expected + "\n";
+        if (!ok) std::cerr << "matcomp: self-test control reply for '" << command << "': " << reply;
+    };
+    round_trip("status", "ok current=" + std::to_string(server.current_workspace())
+        + " count=" + std::to_string(server.workspace_count()));
+    round_trip("workspace 1", "ok workspace=1");
+    ok = ok && server.current_workspace() == 1;
+    round_trip("workspace 0", "ok workspace=0");
+    if (fd >= 0) close(fd);
+    control.stop();
+    rmdir(dir);
+    return ok;
+}
+
 } // namespace
 
 Server::Server(Config config) : config_(std::move(config)) {}
 Server::~Server() {
+    // Control sources must be removed while the display event loop is alive.
+    control_.reset();
     // Outputs must be destroyed while their signal listeners and Server-owned
     // storage are still valid. wlr_backend_destroy emits output.destroy.
     if (backend_) wlr_backend_destroy(backend_);
@@ -172,12 +366,21 @@ void Server::run(const std::string& startup_command) {
     if (!socket) throw std::runtime_error("cannot allocate Wayland socket");
     setenv("WAYLAND_DISPLAY", socket, 1);
     std::cout << "matcomp: WAYLAND_DISPLAY=" << socket << '\n';
-    if (!startup_command.empty()) {
-        wl_event_loop_add_idle(event_loop_, start_client, const_cast<char*>(startup_command.c_str()));
-        // The command is short-lived and ownership intentionally remains with
-        // the compositor process until shutdown.
-    }
+    // Shell control channel (matcompctl). A failure here disables shell
+    // control but must not take the whole session down.
+    control_ = std::make_unique<ControlSocket>(*this, event_loop_);
+    if (!control_->start()) control_.reset();
+    // SIGTERM/SIGINT terminate the display loop so run() returns and the
+    // control socket is unlinked; a bare kill would leave a stale socket.
+    const auto on_signal = [](int, void* data) {
+        wl_display_terminate(static_cast<Server*>(data)->display_);
+        return 0;
+    };
+    wl_event_loop_add_signal(event_loop_, SIGTERM, on_signal, this);
+    wl_event_loop_add_signal(event_loop_, SIGINT, on_signal, this);
+    if (!startup_command.empty()) launch(startup_command);
     wl_display_run(display_);
+    if (control_) control_->stop();
 }
 
 bool Server::self_test() {
@@ -190,9 +393,78 @@ bool Server::self_test() {
     if (!wlr_backend_start(backend_)) return false;
     if (outputs_.empty()) return false;
     process_cursor_motion(0);
-    switch_workspace(1);
+
+    const auto check = [](bool condition, const char* what) {
+        if (!condition) std::cerr << "matcomp: self-test FAILED: " << what << '\n';
+        return condition;
+    };
+    const auto trees_gated = [&](int active) {
+        for (int i = 0; i < workspace_count(); ++i)
+            if (workspace_trees_[i]->node.state.enabled != (i == active)) return false;
+        return true;
+    };
+    bool ok = true;
+
+    // Workspace switching and tree gating with no views at all.
+    ok &= check(workspace_count() == 4 && current_workspace() == 0, "initial workspace state");
+    switch_workspace(2);
+    ok &= check(current_workspace() == 2, "switch_workspace(2)");
+    ok &= check(trees_gated(2), "only the active workspace tree is enabled");
+    ok &= check(focused_view() == nullptr, "empty workspace has no focused view");
+    next_workspace();
+    next_workspace(); // 3 -> 0 wrap
+    ok &= check(current_workspace() == 0, "next_workspace wraps around");
+    prev_workspace(); // 0 -> 3 wrap
+    ok &= check(current_workspace() == 3, "prev_workspace wraps around");
     switch_workspace(0);
-    return true;
+
+    // A real mapped view, driven by an in-process Wayland client.
+    SelfTestClient client;
+    const bool have_view = test_client_create_view(*this, client);
+    ok &= check(have_view, "in-process test client mapped a view");
+    View* view = have_view ? views_.front().get() : nullptr;
+    if (have_view) {
+        ok &= check(view->mapped && view->workspace == 0, "test view mapped on workspace 0");
+        ok &= check(focused_view() == view, "newly mapped view takes keyboard focus");
+        switch_workspace(1);
+        ok &= check(trees_gated(1), "tree gating follows the switch");
+        ok &= check(focused_view() == nullptr, "focus does not follow to an empty workspace");
+        switch_workspace(0);
+        ok &= check(focused_view() == view, "returning restores the remembered focus");
+        move_to_workspace(*view, 2);
+        ok &= check(view->workspace == 2 && focused_view() == nullptr,
+            "moving the focused view away drops focus");
+        switch_workspace(2);
+        ok &= check(focused_view() == view, "moved view is focused on its new workspace");
+    }
+
+    // Control protocol coverage without socket I/O.
+    ControlSocket control(*this, event_loop_);
+    ok &= check(control.execute("status") == "ok current=2 count=4", "status reply");
+    ok &= check(control.execute("workspace 0") == "ok workspace=0", "workspace reply");
+    ok &= check(current_workspace() == 0 && focused_view() == nullptr, "socket workspace switch applies");
+    ok &= check(control.execute("workspace 4") == "err bad-workspace", "out-of-range workspace rejected");
+    ok &= check(control.execute("workspace x") == "err bad-workspace", "non-numeric workspace rejected");
+    ok &= check(control.execute("next") == "ok workspace=1", "next reply");
+    ok &= check(control.execute("prev") == "ok workspace=0", "prev reply");
+    ok &= check(control.execute("launch true") == "ok launched", "launch reply");
+    wl_event_loop_dispatch(event_loop_, 0); // run the launch idle callback
+    ok &= check(control.execute("frobnicate") == "err unknown-command", "unknown command rejected");
+    if (have_view) {
+        ok &= check(control.execute("workspace 2") == "ok workspace=2", "switch back to the view");
+        ok &= check(control.execute("close") == "ok", "close reply");
+        ok &= test_pump(*this, client.display, [&] { return client.close_requested; }, 200);
+        ok &= check(client.close_requested, "close reaches the focused view");
+    }
+
+    // Real socket round trip, like matcompctl does it.
+    ok &= check(test_control_socket_io(*this), "control socket status/workspace round trip");
+
+    test_client_destroy(*this, client);
+    if (have_view) ok &= check(views_.empty(), "test view removed when the client disconnects");
+    switch_workspace(0);
+    if (ok) std::cout << "matcomp: self-test passed (workspaces + control socket)\n";
+    return ok;
 }
 
 void Server::add_output(wlr_output* raw) {
@@ -301,6 +573,18 @@ void Server::apply_output_layout() {
 void Server::update_workspaces() {
     for (std::size_t i = 0; i < workspace_trees_.size(); ++i)
         wlr_scene_node_set_enabled(&workspace_trees_[i]->node, static_cast<int>(i) == current_workspace_);
+    // Fullscreen views live in a single tree above all workspaces. Gate each
+    // node by its workspace, and the tree by whether anything on the current
+    // workspace is fullscreen; otherwise a fullscreen window would follow the
+    // user across every workspace switch.
+    bool fullscreen_visible = false;
+    for (auto& view : views_) {
+        if (!view->fullscreen || !view->tree) continue;
+        const bool visible = view->mapped && view->workspace == current_workspace_;
+        wlr_scene_node_set_enabled(&view->tree->node, visible);
+        fullscreen_visible = fullscreen_visible || visible;
+    }
+    wlr_scene_node_set_enabled(&fullscreen_tree_->node, fullscreen_visible);
     if (focused_ && focused_->workspace != current_workspace_) focus_best();
 }
 
@@ -370,15 +654,57 @@ void Server::remove_layer(LayerSurface& layer) {
 
 void Server::switch_workspace(int workspace) {
     if (workspace < 0 || workspace >= static_cast<int>(workspace_trees_.size())) return;
+    if (workspace == current_workspace_) return;
+    // A move/resize grab cannot survive leaving the grabbed view's workspace.
+    if (grabbed_) finish_interactive();
+    workspaces_[current_workspace_].last_focus = focused_;
     current_workspace_ = workspace;
     update_workspaces();
+    // Keyboard focus: the remembered window on the target workspace, else any
+    // mapped window there, else nothing. focus_best deactivates the old view.
+    focus_best();
+    // Pointer focus must not linger on a now-hidden surface. Re-run the hit
+    // test at the current cursor position against the newly enabled trees.
+    wlr_seat_pointer_clear_focus(seat_);
+    process_cursor_motion(0);
+}
+
+void Server::next_workspace() {
+    switch_workspace((current_workspace_ + 1) % workspace_count());
+}
+
+void Server::prev_workspace() {
+    switch_workspace((current_workspace_ + workspace_count() - 1) % workspace_count());
 }
 
 void Server::move_to_workspace(View& view, int workspace) {
     if (workspace < 0 || workspace >= static_cast<int>(workspace_trees_.size())) return;
-    if (view.tree) wlr_scene_node_reparent(&view.tree->node, &workspace_trees_[workspace]->node);
+    if (view.workspace == workspace) return;
+    const bool was_focused = focused_ == &view;
+    cancel_interactive(view);
+    // A fullscreen node lives in fullscreen_tree_; leaving fullscreen first
+    // restores its geometry and puts it back under workspace-tree ownership.
+    if (view.fullscreen) fullscreen(view, false);
     view.workspace = workspace;
-    wlr_scene_node_set_enabled(&view.tree->node, workspace == current_workspace_ && view.mapped);
+    if (view.tree) {
+        wlr_scene_node_reparent(&view.tree->node, &workspace_trees_[workspace]->node);
+        // The workspace tree gates visibility by enable state; the node itself
+        // only tracks mapping. Disabling it here would leave the window
+        // invisible even after switching to its new workspace.
+        wlr_scene_node_set_enabled(&view.tree->node, view.mapped);
+    }
+    workspaces_[workspace].last_focus = &view;
+    if (was_focused) {
+        if (workspace == current_workspace_) focus_view(view);
+        else focus_best();
+    } else if (!focused_ && workspace == current_workspace_ && view.mapped) {
+        focus_view(view);
+    }
+    if (workspace != current_workspace_) {
+        // The pointer may have been resting on the moved (now hidden) view.
+        wlr_seat_pointer_clear_focus(seat_);
+        process_cursor_motion(0);
+    }
 }
 
 void Server::focus_view(View& view, wlr_surface* surface) {
@@ -386,8 +712,11 @@ void Server::focus_view(View& view, wlr_surface* surface) {
     if (std::getenv("MAT_DEBUG_INPUT"))
         std::cout << "matcomp: keyboard focus -> "
                   << (view.surface->toplevel->title ? view.surface->toplevel->title : "untitled") << '\n';
+    // Only one toplevel may believe it is active.
+    if (focused_ && focused_ != &view) wlr_xdg_toplevel_set_activated(focused_->surface, false);
     focused_ = &view;
     focused_layer_ = nullptr;
+    workspaces_[view.workspace].last_focus = &view;
     wlr_scene_node_raise_to_top(&view.tree->node);
     wlr_xdg_toplevel_set_activated(view.surface, true);
     wlr_seat_keyboard_notify_enter(seat_, surface ? surface : view.surface->surface,
@@ -395,20 +724,37 @@ void Server::focus_view(View& view, wlr_surface* surface) {
 }
 
 void Server::focus_layer(LayerSurface& layer) {
+    if (focused_) wlr_xdg_toplevel_set_activated(focused_->surface, false);
     focused_layer_ = &layer;
     focused_ = nullptr;
     wlr_seat_keyboard_notify_enter(seat_, layer.surface->surface, nullptr, 0, nullptr);
 }
 
 void Server::focus_best() {
+    if (focused_) wlr_xdg_toplevel_set_activated(focused_->surface, false);
     focused_ = nullptr;
     focused_layer_ = nullptr;
-    for (auto& view : views_) if (view->mapped && view->workspace == current_workspace_) { focus_view(*view); return; }
+    // Prefer the window this workspace last had focused, then the most
+    // recently created mapped window.
+    View* remembered = workspaces_[current_workspace_].last_focus;
+    if (remembered && remembered->mapped && remembered->workspace == current_workspace_) {
+        focus_view(*remembered);
+        return;
+    }
+    for (auto it = views_.rbegin(); it != views_.rend(); ++it) {
+        if ((*it)->mapped && (*it)->workspace == current_workspace_) {
+            focus_view(**it);
+            return;
+        }
+    }
     wlr_seat_keyboard_notify_clear_focus(seat_);
 }
 
 void Server::remove_view(View& view) {
     if (focused_ == &view) focused_ = nullptr;
+    cancel_interactive(view);
+    for (auto& workspace : workspaces_)
+        if (workspace.last_focus == &view) workspace.last_focus = nullptr;
     std::erase_if(views_, [&view](const auto& item) { return item.get() == &view; });
     focus_best();
 }
@@ -417,10 +763,10 @@ void Server::request_close() { if (focused_) wlr_xdg_toplevel_send_close(focused
 
 void Server::launch(const std::string &command) {
     std::cout << "matcomp: launch " << command << '\n';
-    // Spawn on the next idle so key handling never blocks on fork/exec.
-    // Ownership of the string stays with the caller until the idle runs; the
-    // command literals used by keybindings have static storage duration.
-    wl_event_loop_add_idle(event_loop_, start_client, const_cast<char *>(command.c_str()));
+    // Spawn on the next idle so key handling never blocks on fork/exec. The
+    // idle callback owns a heap copy: control-socket command lines die with
+    // their connection long before the idle runs.
+    wl_event_loop_add_idle(event_loop_, start_client, new std::string(command));
 }
 
 wlr_box Server::view_box(const View& view) const {
@@ -458,16 +804,20 @@ void Server::fullscreen(View& view, bool enabled, wlr_output* requested) {
     if (enabled) {
         if (!view.maximized && !view.snapped) view.restore_box = view_box(view);
         if (view.tree) wlr_scene_node_reparent(&view.tree->node, &fullscreen_tree_->node);
-        wlr_scene_node_set_enabled(&fullscreen_tree_->node, true);
         wlr_xdg_toplevel_set_fullscreen(view.surface, true);
         auto* output = output_for(view);
         if (output) view.place(output_box(*output, false));
     } else {
         wlr_xdg_toplevel_set_fullscreen(view.surface, false);
-        if (view.tree) wlr_scene_node_reparent(&view.tree->node, &workspace_trees_[view.workspace]->node);
-        wlr_scene_node_set_enabled(&fullscreen_tree_->node, false);
+        if (view.tree) {
+            wlr_scene_node_reparent(&view.tree->node, &workspace_trees_[view.workspace]->node);
+            wlr_scene_node_set_enabled(&view.tree->node, view.mapped);
+        }
         view.place(view.restore_box);
     }
+    // Recomputes fullscreen-tree and per-node visibility for every workspace;
+    // toggling the tree directly would hide other still-fullscreen views.
+    update_workspaces();
 }
 
 void Server::begin_interactive(View& view, bool resize, uint32_t edges) {
@@ -484,6 +834,10 @@ void Server::begin_interactive(View& view, bool resize, uint32_t edges) {
 void Server::finish_interactive() {
     grabbed_ = nullptr;
     cursor_mode_ = CursorMode::Passthrough;
+}
+
+void Server::cancel_interactive(View& view) {
+    if (grabbed_ == &view) finish_interactive();
 }
 
 HitResult Server::hit_test(double x, double y) const {

@@ -9,7 +9,7 @@ cd "$ROOT"
 VERSION="${1:-$(cat build/version.txt)}"
 REMOTE="https://github.com/Jihoo125/m3e-linux.git"
 NAME="Qwen4-Max wooo"
-EMAIL="jihoo125@j1t.xyz"
+EMAIL="jihoo.lee@jihoo125.it.kr"
 
 if [ ! -d .git ]; then
     git init -b main

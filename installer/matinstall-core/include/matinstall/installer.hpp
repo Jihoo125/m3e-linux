@@ -35,9 +35,14 @@ struct ExecutionReport {
 // Both confirmation_flag and answer.destructive must be true. This function
 // also requires euid 0, a real unmounted whole disk, a readable SquashFS and a
 // complete tool preflight before its first destructive step.
+//
+// observer, when set, receives every redacted log line in addition to the
+// private log file (same thread, synchronous). It is the streaming hook for
+// frontends; it never receives secrets because step logs are already redacted.
 ExecutionReport execute_installation(const Answer& answer,
                                      bool confirmation_flag,
                                      ProcessRunner& runner,
-                                     const std::string& requested_log_file = {});
+                                     const std::string& requested_log_file = {},
+                                     const LogSink& observer = {});
 
 }  // namespace matinstall

@@ -1,22 +1,36 @@
 #!/usr/bin/env python3
-"""Minimal RFB 3.8 client for VMware Workstation's remote display.
+"""Minimal RFB 3.8 client for VM acceptance (VMware remote display or QEMU VNC).
 
-Proves real keyboard/pointer input on VMware without VMware Tools: launches the
-terminal with Ctrl+Alt+T, types a command that writes to the guest serial
-console, and moves the pointer. The caller gates on the serial log.
+Proves real keyboard/pointer input without guest tools: hotkeys, typing, and
+pointer clicks at exact coordinates. The caller gates on guest serial output.
 
-VNC authentication (type 2) is DES-ECB over the 16-byte challenge with
-bit-reversed key bytes. DES is implemented here (self-tested against published
-vectors) so the client has no external crypto dependency.
+Usage:
+  legacy (VMware):  vnc-input-test.py HOST PORT PASSWORD [OPENSSL]
+  scripted:         vnc-input-test.py [--unix PATH] [--password PW]
+                    --action SPEC [--action SPEC ...]
+
+Action specs (executed in order):
+  sleep:SECONDS          pause
+  move:X,Y               pointer move
+  click:X,Y              left click
+  rightclick:X,Y         right click
+  doubleclick:X,Y        left double click
+  hotkey:ctrl-alt-t      modifier combo + key (ctrl/alt/shift/super; key is a
+                         character or ret/tab/esc/space)
+  type:TEXT              tap each character's keysym
+  ret                    Return key
+
+With no --action flags the legacy VMware sequence runs (Ctrl+Alt+T, type
+'echo input-ok > /dev/ttyS0', Return, pointer moves).
+
+VNC auth: None (type 1) when offered, else VNC auth (type 2) = DES-ECB over the
+16-byte challenge with bit-reversed key bytes. DES is implemented here and
+self-tested against published known-answer vectors (no external crypto dep).
 """
 import socket
 import struct
 import sys
 import time
-
-HOST = sys.argv[1] if len(sys.argv) > 1 else "127.0.0.1"
-PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 5901
-PASSWORD = sys.argv[3] if len(sys.argv) > 3 else "matvm123"
 
 _PC1 = [57, 49, 41, 33, 25, 17, 9, 1, 58, 50, 42, 34, 26, 18,
         10, 2, 59, 51, 43, 35, 27, 19, 11, 3, 60, 52, 44, 36,
@@ -152,22 +166,122 @@ def pointer_event(sock, x, y, mask=0):
     sock.sendall(struct.pack(">BBHH", 5, mask, x, y))
 
 
+_MODS = {"ctrl": 0xFFE3, "alt": 0xFFE9, "shift": 0xFFE1, "super": 0xFFEB}
+_NAMED = {"ret": 0xFF0D, "return": 0xFF0D, "tab": 0xFF09, "esc": 0xFF1B,
+          "space": 0x20, "spc": 0x20}
+
+
+def keysym_for(token):
+    if token in _NAMED:
+        return _NAMED[token]
+    if len(token) == 1:
+        return ord(token)
+    raise RuntimeError(f"unknown key token: {token}")
+
+
+def hotkey(sock, spec):
+    parts = spec.split("-")
+    mods = [p for p in parts[:-1] if p in _MODS]
+    key = parts[-1]
+    for m in mods:
+        key_event(sock, _MODS[m], True)
+    tap(sock, keysym_for(key))
+    for m in reversed(mods):
+        key_event(sock, _MODS[m], False)
+
+
+def click(sock, x, y, mask=1, double=False):
+    pointer_event(sock, x, y, 0)
+    time.sleep(0.05)
+    pointer_event(sock, x, y, mask)
+    time.sleep(0.05)
+    pointer_event(sock, x, y, 0)
+    if double:
+        time.sleep(0.08)
+        pointer_event(sock, x, y, mask)
+        time.sleep(0.05)
+        pointer_event(sock, x, y, 0)
+
+
+def run_action(sock, spec, width, height):
+    kind, _, arg = spec.partition(":")
+    if kind == "sleep":
+        time.sleep(float(arg))
+    elif kind == "move":
+        x, y = (int(v) for v in arg.split(","))
+        pointer_event(sock, x, y, 0)
+    elif kind == "click":
+        x, y = (int(v) for v in arg.split(","))
+        click(sock, x, y, 1)
+    elif kind == "rightclick":
+        x, y = (int(v) for v in arg.split(","))
+        click(sock, x, y, 4)
+    elif kind == "doubleclick":
+        x, y = (int(v) for v in arg.split(","))
+        click(sock, x, y, 1, double=True)
+    elif kind == "hotkey":
+        hotkey(sock, arg)
+    elif kind == "type":
+        for ch in arg:
+            tap(sock, ord(ch))
+    elif kind == "ret":
+        tap(sock, 0xFF0D)
+    else:
+        raise RuntimeError(f"unknown action: {spec}")
+
+
+def parse_args(argv):
+    unix = None
+    password = "matvm123"
+    actions = []
+    positional = []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--unix":
+            i += 1
+            unix = argv[i]
+        elif a == "--password":
+            i += 1
+            password = argv[i]
+        elif a == "--action":
+            i += 1
+            actions.append(argv[i])
+        else:
+            positional.append(a)
+        i += 1
+    host = positional[0] if positional else "127.0.0.1"
+    port = int(positional[1]) if len(positional) > 1 else 5901
+    if len(positional) > 2:
+        password = positional[2]
+    return unix, host, port, password, actions
+
+
 def main():
-    sock = socket.create_connection((HOST, PORT), timeout=30)
-    sock.settimeout(30)
+    unix, host, port, password, actions = parse_args(sys.argv[1:])
+    if unix:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(30)
+        sock.connect(unix)
+    else:
+        sock = socket.create_connection((host, port), timeout=30)
+        sock.settimeout(30)
     version = recv_exact(sock, 12)
     print("server version:", version.decode().strip())
     sock.sendall(b"RFB 003.008\n")
     ntypes = recv_exact(sock, 1)[0]
     types = recv_exact(sock, ntypes)
-    if 2 not in types:
-        raise RuntimeError(f"server offers no VNC auth: {types!r}")
-    sock.sendall(bytes([2]))
-    challenge = recv_exact(sock, 16)
-    sock.sendall(vnc_des_response(challenge, PASSWORD))
-    result = struct.unpack(">I", recv_exact(sock, 4))[0]
-    if result != 0:
-        raise RuntimeError(f"VNC authentication failed: {result}")
+    if 1 in types:
+        sock.sendall(bytes([1]))  # None auth (QEMU VNC)
+    elif 2 in types:
+        sock.sendall(bytes([2]))
+        challenge = recv_exact(sock, 16)
+        sock.sendall(vnc_des_response(challenge, password))
+        result = struct.unpack(">I", recv_exact(sock, 4))[0]
+        if result != 0:
+            raise RuntimeError(f"VNC authentication failed: {result}")
+    else:
+        raise RuntimeError(f"server offers no usable auth: {types!r}")
     sock.sendall(bytes([1]))  # ClientInit: shared
     init = recv_exact(sock, 24)
     width, height = struct.unpack(">HH", init[:4])
@@ -175,27 +289,23 @@ def main():
     name = recv_exact(sock, namelen).decode(errors="replace")
     print(f"framebuffer {width}x{height} name={name!r}")
 
-    # Ctrl+Alt+T: compositor hotkey launches the real PTY terminal.
-    key_event(sock, 0xFFE3, True)   # Control_L
-    key_event(sock, 0xFFE9, True)   # Alt_L
-    tap(sock, ord("t"))
-    key_event(sock, 0xFFE9, False)
-    key_event(sock, 0xFFE3, False)
-    time.sleep(6)
-
-    # Type a command whose output lands on the guest serial console.
-    for ch in "echo input-ok > /dev/ttyS0":
-        tap(sock, ord(ch))
-    tap(sock, 0xFF0D)  # Return
-    time.sleep(2)
-
-    # Move the pointer so the software cursor is inside the frame.
-    pointer_event(sock, width // 2 + 60, height // 2 + 40)
-    time.sleep(0.2)
-    pointer_event(sock, width // 2 + 80, height // 2 + 50)
-    time.sleep(0.5)
+    if actions:
+        for spec in actions:
+            run_action(sock, spec, width, height)
+    else:
+        # Legacy VMware sequence: hotkey-launch terminal, type, move pointer.
+        hotkey(sock, "ctrl-alt-t")
+        time.sleep(6)
+        for ch in "echo input-ok > /dev/ttyS0":
+            tap(sock, ord(ch))
+        tap(sock, 0xFF0D)
+        time.sleep(2)
+        pointer_event(sock, width // 2 + 60, height // 2 + 40)
+        time.sleep(0.2)
+        pointer_event(sock, width // 2 + 80, height // 2 + 50)
+        time.sleep(0.5)
     sock.close()
-    print("VMware VNC input sequence sent (hotkey, typing, pointer).")
+    print("VNC input sequence sent.")
 
 
 if __name__ == "__main__":

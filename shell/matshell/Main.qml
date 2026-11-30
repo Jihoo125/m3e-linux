@@ -11,6 +11,9 @@ Item {
     property bool quickSettingsVisible: false
     property bool notificationsVisible: false
     property string wallpaper: applicationModel.wallpaper
+    // The first status poll only establishes the baseline; the OSD appears
+    // for workspace changes after that (not once at session startup).
+    property bool workspaceOsdArmed: false
 
     Rectangle { anchors.fill: parent; color: M3.M3Theme.color("background") }
     Image {
@@ -26,6 +29,35 @@ Item {
         anchors.fill: parent
         color: M3.M3Theme.color("background")
         opacity: wallpaperImage.status === Image.Ready ? 0.35 : 1.0
+    }
+
+    // Interactive desktop background. matshell is an xdg-toplevel surface, so
+    // matcomp already routes pointer enter/button/motion to it (hit_test ->
+    // wlr_seat_pointer_notify_*); this area is what consumes the events.
+    // Declared below the dock/panel/overlays so those keep their own input.
+    MouseArea {
+        id: desktopArea
+        objectName: "desktopArea"
+        anchors.fill: parent
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onPressed: (mouse) => console.log("DEBUG desktop pressed", mouse.button, mouse.x, mouse.y)
+        onClicked: (mouse) => {
+            console.log("DEBUG desktop clicked", mouse.button, mouse.x, mouse.y)
+            if (mouse.button === Qt.RightButton) {
+                desktopMenu.openAt(mouse.x, mouse.y)
+            } else {
+                desktopMenu.close()
+                root.quickSettingsVisible = false
+                root.notificationsVisible = false
+            }
+        }
+        onDoubleClicked: (mouse) => {
+            console.log("DEBUG desktop doubleClicked", mouse.button, mouse.x, mouse.y)
+            if (mouse.button === Qt.LeftButton) {
+                desktopMenu.close()
+                root.launcherVisible = true
+            }
+        }
     }
 
     Row {
@@ -74,6 +106,8 @@ Item {
     }
 
     Launcher {
+        id: launcher
+        objectName: "launcher"
         anchors.left: parent.left; anchors.right: parent.right
         anchors.top: panel.bottom; anchors.bottom: parent.bottom
         visible: root.launcherVisible
@@ -88,5 +122,16 @@ Item {
         anchors.right: parent.right; anchors.top: panel.bottom; anchors.bottom: parent.bottom
         visible: root.notificationsVisible
         onDismissed: root.notificationsVisible = false
+    }
+
+    DesktopMenu { id: desktopMenu }
+    WorkspaceOsd { id: workspaceOsd }
+
+    Connections {
+        target: workspaces
+        function onCurrentChanged() {
+            if (root.workspaceOsdArmed) workspaceOsd.show(workspaces.current + 1)
+            root.workspaceOsdArmed = true
+        }
     }
 }

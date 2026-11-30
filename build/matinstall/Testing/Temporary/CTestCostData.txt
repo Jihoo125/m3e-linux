@@ -1,0 +1,4 @@
+matinstall 10 0.00230542
+matinstall_core_tests 11 0.00115039
+matinstall_core_cli_safety 11 0.0236753
+---

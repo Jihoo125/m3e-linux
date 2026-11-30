@@ -95,7 +95,7 @@ void NotificationAdaptor::GetServerInformation(QString &name, QString &vendor, Q
 {
     name = QStringLiteral("Materialized Notifications");
     vendor = QStringLiteral("Materialized Linux");
-    version = QStringLiteral("0.2.1");
+    version = QStringLiteral("0.3.0");
     specVersion = QStringLiteral("1.2");
 }
 

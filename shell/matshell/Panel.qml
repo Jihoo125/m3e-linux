@@ -24,12 +24,38 @@ Rectangle {
             Accessible.name: qsTr("Open application launcher")
             onClicked: root.launcherRequested()
         }
-        M3.M3Label { text: qsTr("Workspace 1"); scale: "labelLarge"; anchors.verticalCenter: parent.verticalCenter }
-        Repeater { model: 4
-            Rectangle {
-                width: 6; height: 6; radius: 3
-                color: index === 0 ? M3.M3Theme.color("primary") : M3.M3Theme.color("outlineVariant")
+        // Real workspace switcher, driven by matcompctl through WorkspaceClient.
+        // Hidden entirely while the control CLI is unavailable (dev host).
+        Row {
+            id: workspaceRow
+            objectName: "workspaceChips"
+            visible: workspaces.available
+            spacing: 4
+            anchors.verticalCenter: parent.verticalCenter
+            property var chipSpring: M3.M3Theme.spring("spatialFast")
+            M3.M3Label {
+                text: qsTr("Workspace %1").arg(Math.max(0, workspaces.current) + 1)
+                scale: "labelMedium"
+                textColor: M3.M3Theme.color("onSurfaceVariant")
                 anchors.verticalCenter: parent.verticalCenter
+            }
+            Repeater {
+                model: workspaces.count
+                delegate: M3.M3Chip {
+                    text: String(index + 1)
+                    kind: "assist"
+                    checked: index === workspaces.current
+                    scale: checked ? 1.0 : 0.92
+                    Behavior on scale {
+                        // Bounded overshoot easing: SpringAnimation with the
+                        // spatialFast token (spring 1400, damping 0.6) diverges
+                        // numerically on scale factors, exploding the chip to
+                        // screen-covering size and swallowing desktop clicks.
+                        NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 1.4 }
+                    }
+                    Accessible.name: qsTr("Switch to workspace %1").arg(index + 1)
+                    onClicked: workspaces.switchTo(index)
+                }
             }
         }
     }

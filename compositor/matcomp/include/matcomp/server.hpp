@@ -13,6 +13,7 @@
 namespace matcomp {
 
 struct Keyboard;
+class ControlSocket;
 enum class Snap { Restore, Left, Right, Up, Down, Maximize };
 
 class Server {
@@ -27,6 +28,7 @@ public:
     bool self_test();
 
     const Config& config() const { return config_; }
+    wl_event_loop* event_loop() const { return event_loop_; }
     wlr_scene* scene() const { return scene_; }
     wlr_scene_node* popup_parent() const { return &popups_->node; }
     wlr_box output_box(Output& output, bool usable) const;
@@ -40,7 +42,10 @@ public:
     void update_reserved_areas();
     void arrange_layer(LayerSurface& layer);
     void switch_workspace(int workspace);
+    void next_workspace();
+    void prev_workspace();
     int current_workspace() const { return current_workspace_; }
+    int workspace_count() const { return static_cast<int>(workspace_trees_.size()); }
     void move_to_workspace(View& view, int workspace);
     void request_close();
     void launch(const std::string &command);
@@ -56,6 +61,7 @@ public:
     wlr_box view_box(const View& view) const;
 
     void begin_interactive(View& view, bool resize, uint32_t edges);
+    void cancel_interactive(View& view);
     void process_cursor_motion(uint32_t time);
     HitResult hit_test(double x, double y) const;
     void pointer_frame();
@@ -123,6 +129,7 @@ private:
     uint32_t resize_edges_{0};
 
     std::vector<std::unique_ptr<Listener>> listeners_;
+    std::unique_ptr<ControlSocket> control_;
     std::unique_ptr<xkb_context, decltype(&xkb_context_unref)> xkb_context_{nullptr, xkb_context_unref};
     wl_event_loop* event_loop_{nullptr};
     wl_event_source* test_timeout_{nullptr};

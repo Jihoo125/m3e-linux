@@ -61,4 +61,4 @@ sign-off). See `ROADMAP.md`.
 
 Committed, tagged `v0.2.1` and pushed to
 https://github.com/Jihoo125/m3e-linux.git as
-`Qwen4-Max wooo <jihoo125@j1t.xyz>` via `build/release.sh`.
+`Qwen4-Max wooo <jihoo.lee@jihoo125.it.kr>` via `build/release.sh`.

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Install Materialized Linux
+GenericName=Installer
+Comment=Install Materialized Linux onto a disk from the live session
+Exec=matinstall
+Icon=drive-harddisk
+Terminal=false
+Categories=System;Settings;Materialized;

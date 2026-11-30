@@ -133,8 +133,21 @@ bool Keyboard::handle_binding(uint32_t keycode, xkb_keysym_t keysym, uint32_t mo
         server.launch("matbrowser");
         return true;
     }
+    if (ctrl && alt && (keysym == XKB_KEY_i || keysym == XKB_KEY_I)) {
+        // Installer wizard. The binary is built by a parallel agent; tolerate
+        // its absence so a missing matinstall never blocks other hotkeys.
+        server.launch("matinstall");
+        return true;
+    }
     if (alt && (keysym == XKB_KEY_Escape || keycode == XKB_KEY_F4)) {
         wl_display_terminate(server.display_);
+        return true;
+    }
+    // Workspace cycling must work even with no focused window (e.g. on an
+    // empty workspace right after login), so it precedes the focus guard.
+    if (super && keysym == XKB_KEY_Tab) {
+        if (modifiers & WLR_MODIFIER_SHIFT) server.prev_workspace();
+        else server.next_workspace();
         return true;
     }
     if (super && !server.focused_view()) return false;

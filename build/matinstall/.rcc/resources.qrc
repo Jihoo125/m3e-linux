@@ -1,0 +1,13 @@
+<RCC>
+  <qresource prefix="/matinstall">
+    <file alias="Main.qml">/mnt/c/Users/iris8/Downloads/yes/apps/matinstall/Main.qml</file>
+    <file alias="WelcomePage.qml">/mnt/c/Users/iris8/Downloads/yes/apps/matinstall/WelcomePage.qml</file>
+    <file alias="DiskPage.qml">/mnt/c/Users/iris8/Downloads/yes/apps/matinstall/DiskPage.qml</file>
+    <file alias="OptionsPage.qml">/mnt/c/Users/iris8/Downloads/yes/apps/matinstall/OptionsPage.qml</file>
+    <file alias="SummaryPage.qml">/mnt/c/Users/iris8/Downloads/yes/apps/matinstall/SummaryPage.qml</file>
+    <file alias="ConfirmPage.qml">/mnt/c/Users/iris8/Downloads/yes/apps/matinstall/ConfirmPage.qml</file>
+    <file alias="ProgressPage.qml">/mnt/c/Users/iris8/Downloads/yes/apps/matinstall/ProgressPage.qml</file>
+    <file alias="DonePage.qml">/mnt/c/Users/iris8/Downloads/yes/apps/matinstall/DonePage.qml</file>
+  </qresource>
+</RCC>
+

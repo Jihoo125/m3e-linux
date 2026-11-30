@@ -5,7 +5,7 @@
 set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORK="${MAT_ISO_WORK:-/var/tmp/materialized-iso}"
-OUT="${MAT_ISO_OUTPUT:-$ROOT/build/iso/materialized-0.2.1-amd64.iso}"
+OUT="${MAT_ISO_OUTPUT:-$ROOT/build/iso/materialized-0.3.0-amd64.iso}"
 CHROOT="$WORK/chroot"
 BINARY="$WORK/binary"
 
@@ -77,11 +77,11 @@ insmod normal
 insmod configfile
 terminal_output gfxterm
 
-menuentry "Materialized Linux 0.2 (live)" {
+menuentry "Materialized Linux 0.3 (live)" {
     linux /live/vmlinuz boot=live components hostname=materialized username=materialized locales=en_US.UTF-8 keyboard-layouts=us timezone=UTC console=tty0 console=ttyS0,115200n8
     initrd /live/initrd.img
 }
-menuentry "Materialized Linux 0.2 (safe graphics)" {
+menuentry "Materialized Linux 0.3 (safe graphics)" {
     linux /live/vmlinuz boot=live components hostname=materialized username=materialized nomodeset console=tty0 console=ttyS0,115200n8
     initrd /live/initrd.img
 }

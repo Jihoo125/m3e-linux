@@ -67,19 +67,19 @@
 
 **A Material 3 desktop distribution for x86_64 Intel and AMD computers.**
 
-> **Status (2026-11-21): Alpha 0.2.1 released.** Correctness release on top of
-> 0.2.0: real keyboard/pointer input everywhere (the libinput backend was never
-> created), keyboard focus for newly mapped windows, a visible software cursor
-> on every virtual GPU, and removal of the 0.2.0 demo autostart — apps now open
-> only via the launcher or Ctrl+Alt+T / Ctrl+Alt+B. The Debian 13 live ISO boots
-> to the visible QML desktop in both UEFI and BIOS QEMU with end-to-end
-> typed-input proof (`build/vm/input-uefi.png`, `build/vm/input-bios.png`), and
-> boots on VMware Workstation Pro 25H2 (`build/vm/vmware-desktop.png`).
-> ISO SHA-256: `c5d2b42c33d477f3a6480614822d8b98aadb05869f5f062afad469ebc1d73886`.
-> Release checklist: [`docs/ALPHA-0.2.1.md`](docs/ALPHA-0.2.1.md).
+> **Status (2026-11-30): Alpha 0.3.0 released.** On top of the 0.2.1 correctness
+> base: a real graphical installer wizard (`matinstall`) openable from the live
+> ISO, an interactive desktop background (right-click Material 3 menu,
+> double-click launcher), and fully working workspaces (control socket +
+> `matcompctl` CLI + panel switcher). The Debian 13 live ISO boots to the visible
+> QML desktop in both UEFI and BIOS QEMU with end-to-end typed-input, workspace,
+> installer and browser gates (`build/vm/input-*.png`, `installer-*.png`,
+> `apps-*.png`), and boots on VMware Workstation Pro 25H2.
+> ISO SHA-256: `6c21c31e6166e907b614a7e4cb5efced28a9f7ee0e1b6ac9c99c62edc38f948b`.
+> Release checklist: [`docs/ALPHA-0.3.md`](docs/ALPHA-0.3.md).
 > The complete distribution described in the roadmap is **not** finished: the
-> music player, software center, full Settings coverage, lock screen, and the
-> graphical installer wizard are still in progress.
+> music player, software center, full Settings coverage and lock screen are still
+> in progress.
 >
 > Do not install Alpha 0.1 on a production machine. Test it in a VM or on a
 > dedicated spare machine.
@@ -244,8 +244,8 @@ sudo bash platform/iso/build.sh
 The output is:
 
 ```text
-build/iso/materialized-0.2.1-amd64.iso
-build/iso/materialized-0.2.1-amd64.iso.sha256
+build/iso/materialized-0.3.0-amd64.iso
+build/iso/materialized-0.3.0-amd64.iso.sha256
 ```
 
 The live environment uses a `materialized` account with password `materialized`.
@@ -256,8 +256,8 @@ for recovery.
 ## Test in QEMU
 
 ```bash
-bash tests/vm/run-qemu.sh --iso build/iso/materialized-0.2.1-amd64.iso --mode uefi
-bash tests/vm/run-qemu.sh --iso build/iso/materialized-0.2.1-amd64.iso --mode bios
+bash tests/vm/run-qemu.sh --iso build/iso/materialized-0.3.0-amd64.iso --mode uefi
+bash tests/vm/run-qemu.sh --iso build/iso/materialized-0.3.0-amd64.iso --mode bios
 ```
 
 The harness writes serial logs and screenshots to `build/vm/`. It checks that
