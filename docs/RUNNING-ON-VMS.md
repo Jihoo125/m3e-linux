@@ -1,6 +1,6 @@
 # Running Materialized Linux on VM hypervisors
 
-**Applies to:** `materialized-0.3.0-amd64.iso` (Alpha 0.2.1) and later.
+**Applies to:** `materialized-0.3.0-amd64.iso` (Alpha 0.3.0) and later.
 **Status key:** ✅ verified by the project's acceptance harness · 🧪 expected to
 work from driver/architecture analysis, not yet exercised by the harness.
 
@@ -261,7 +261,7 @@ image. Parallels Desktop on Apple Silicon runs ARM guests only and therefore
 | QEMU q35 + KVM | BIOS (SeaBIOS) | virtio-vga | ✅ harness-passed 2026-11-21 |
 | QEMU q35 + TCG | UEFI / BIOS | virtio-vga | ✅ same image, slow path |
 | VirtualBox 7.x | EFI or BIOS | VMSVGA, 3D off | 🧪 untested |
-| VMware Workstation/Player/Fusion (Intel) | EFI or BIOS | SVGA II, 3D off | ✅ 0.2.1 boot + VNC hotkey input verified 2026-11-21 (Workstation Pro 25H2); typed-text gate 🧪 (serial flush on hard stop) |
+| VMware Workstation/Player/Fusion (Intel) | EFI or BIOS | SVGA II, 3D off | ✅ 0.3.0 boot + VNC input verified 2026-11-30 (Workstation Pro 25H2); typed-text gate 🧪 (serial flush on hard stop) |
 | Hyper-V Gen 2, Secure Boot off | UEFI | hyperv_drm | 🧪 untested |
 | GNOME Boxes / virt-manager | UEFI | virtio video | 🧪 untested |
 | UTM (Apple Silicon, emulate x86_64) | UEFI | virtio-gpu-pci | 🧪 untested, slow |
