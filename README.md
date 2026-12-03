@@ -67,16 +67,16 @@
 
 **A Material 3 desktop distribution for x86_64 Intel and AMD computers.**
 
-> **Status (2026-11-30): Alpha 0.3.0 released.** On top of the 0.2.1 correctness
-> base: a real graphical installer wizard (`matinstall`) openable from the live
-> ISO, an interactive desktop background (right-click Material 3 menu,
-> double-click launcher), and fully working workspaces (control socket +
-> `matcompctl` CLI + panel switcher). The Debian 13 live ISO boots to the visible
-> QML desktop in both UEFI and BIOS QEMU with end-to-end typed-input, workspace,
-> installer and browser gates (`build/vm/input-*.png`, `installer-*.png`,
-> `apps-*.png`), and boots on VMware Workstation Pro 25H2.
-> ISO SHA-256: `6c21c31e6166e907b614a7e4cb5efced28a9f7ee0e1b6ac9c99c62edc38f948b`.
-> Release checklist: [`docs/ALPHA-0.3.md`](docs/ALPHA-0.3.md).
+> **Status (2026-12-03): Alpha 0.3.1 released.** Hardening on top of 0.3.0: clean
+> production code (debug traces removed), reliable acceptance harness (complete-PPM
+> capture gating, deterministic pointer injection), normalized script line endings.
+> The 0.3.0 feature set stands: graphical installer wizard (`matinstall`), interactive
+> desktop background, and fully working workspaces (control socket + `matcompctl` +
+> panel switcher). Boots to the visible QML desktop in UEFI and BIOS QEMU with
+> end-to-end typed-input, workspace, installer and browser gates, and on VMware
+> Workstation Pro 25H2.
+> Release checklist: [`docs/ALPHA-0.3.1.md`](docs/ALPHA-0.3.1.md).
+> Live background right-click / overlay-layer menu is the next P0 item (0.3.2).
 > The complete distribution described in the roadmap is **not** finished: the
 > music player, software center, full Settings coverage and lock screen are still
 > in progress.
@@ -244,8 +244,8 @@ sudo bash platform/iso/build.sh
 The output is:
 
 ```text
-build/iso/materialized-0.3.0-amd64.iso
-build/iso/materialized-0.3.0-amd64.iso.sha256
+build/iso/materialized-0.3.1-amd64.iso
+build/iso/materialized-0.3.1-amd64.iso.sha256
 ```
 
 The live environment uses a `materialized` account with password `materialized`.
@@ -256,8 +256,8 @@ for recovery.
 ## Test in QEMU
 
 ```bash
-bash tests/vm/run-qemu.sh --iso build/iso/materialized-0.3.0-amd64.iso --mode uefi
-bash tests/vm/run-qemu.sh --iso build/iso/materialized-0.3.0-amd64.iso --mode bios
+bash tests/vm/run-qemu.sh --iso build/iso/materialized-0.3.1-amd64.iso --mode uefi
+bash tests/vm/run-qemu.sh --iso build/iso/materialized-0.3.1-amd64.iso --mode bios
 ```
 
 The harness writes serial logs and screenshots to `build/vm/`. It checks that

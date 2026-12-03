@@ -51,7 +51,7 @@ Run the checks for the area you touched:
 | Applications | `bash build/build-core-apps.sh` (builds all nine apps + unit tests) and `bash build/test-new-apps.sh` (every app as a real Wayland client) |
 | Theme / shell | `bash build/test-theme.sh` and `bash build/screenshot-shell.sh` |
 | Installer core | `bash build/test-installer.sh` (dry-run only - never touches a real disk) |
-| Session / ISO | `sudo bash platform/iso/build.sh`, then `bash tests/vm/run-qemu.sh --iso build/iso/materialized-0.3.0-amd64.iso --mode uefi` and `--mode bios` |
+| Session / ISO | `sudo bash platform/iso/build.sh`, then `bash tests/vm/run-qemu.sh --iso build/iso/materialized-0.3.1-amd64.iso --mode uefi` and `--mode bios` |
 
 The VM harness gates on the `Materialized session started` serial marker from the loaded QML shell and on typed input reaching the terminal - a compositor-only process does not count as a working desktop. If your change affects the session, both firmware modes must pass.
 

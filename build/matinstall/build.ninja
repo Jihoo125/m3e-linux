@@ -246,7 +246,7 @@ build matinstall-tests_autogen/timestamp matinstall-tests_autogen/mocs_compilati
 #############################################
 # Phony custom command for CMakeFiles/matinstall_autogen_timestamp_deps
 
-build CMakeFiles/matinstall_autogen_timestamp_deps | ${cmake_ninja_workdir}CMakeFiles/matinstall_autogen_timestamp_deps: phony /usr/lib/x86_64-linux-gnu/libQt6Qml.so.6.2.4 /usr/lib/qt6/libexec/moc /usr/lib/x86_64-linux-gnu/libQt6Core.so.6.2.4 /usr/lib/x86_64-linux-gnu/libQt6Gui.so.6.2.4 /usr/lib/x86_64-linux-gnu/libQt6Quick.so.6.2.4 matinstall-core/libmatinstall_core.a || matinstall-core/libmatinstall_core.a matinstall-core/matinstall_core_autogen matinstall-core/matinstall_core_autogen_timestamp_deps
+build CMakeFiles/matinstall_autogen_timestamp_deps | ${cmake_ninja_workdir}CMakeFiles/matinstall_autogen_timestamp_deps: phony matinstall-core/libmatinstall_core.a /usr/lib/x86_64-linux-gnu/libQt6Gui.so.6.2.4 /usr/lib/qt6/libexec/moc /usr/lib/x86_64-linux-gnu/libQt6Qml.so.6.2.4 /usr/lib/x86_64-linux-gnu/libQt6Core.so.6.2.4 /usr/lib/x86_64-linux-gnu/libQt6Quick.so.6.2.4 || matinstall-core/libmatinstall_core.a matinstall-core/matinstall_core_autogen matinstall-core/matinstall_core_autogen_timestamp_deps
 
 
 #############################################
@@ -258,7 +258,7 @@ build CMakeFiles/matinstall_autogen | ${cmake_ninja_workdir}CMakeFiles/matinstal
 #############################################
 # Phony custom command for CMakeFiles/matinstall-tests_autogen_timestamp_deps
 
-build CMakeFiles/matinstall-tests_autogen_timestamp_deps | ${cmake_ninja_workdir}CMakeFiles/matinstall-tests_autogen_timestamp_deps: phony /usr/lib/qt6/libexec/moc /usr/lib/x86_64-linux-gnu/libQt6Core.so.6.2.4 matinstall-core/libmatinstall_core.a || matinstall-core/libmatinstall_core.a matinstall-core/matinstall_core_autogen matinstall-core/matinstall_core_autogen_timestamp_deps
+build CMakeFiles/matinstall-tests_autogen_timestamp_deps | ${cmake_ninja_workdir}CMakeFiles/matinstall-tests_autogen_timestamp_deps: phony matinstall-core/libmatinstall_core.a /usr/lib/qt6/libexec/moc /usr/lib/x86_64-linux-gnu/libQt6Core.so.6.2.4 || matinstall-core/libmatinstall_core.a matinstall-core/matinstall_core_autogen matinstall-core/matinstall_core_autogen_timestamp_deps
 
 
 #############################################
@@ -865,7 +865,7 @@ build matinstall-core/CMakeFiles/matinstall_core_autogen | ${cmake_ninja_workdir
 #############################################
 # Phony custom command for matinstall-core/CMakeFiles/matinstall-core_autogen_timestamp_deps
 
-build matinstall-core/CMakeFiles/matinstall-core_autogen_timestamp_deps | ${cmake_ninja_workdir}matinstall-core/CMakeFiles/matinstall-core_autogen_timestamp_deps: phony /usr/lib/qt6/libexec/moc matinstall-core/libmatinstall_core.a || matinstall-core/libmatinstall_core.a matinstall-core/matinstall_core_autogen matinstall-core/matinstall_core_autogen_timestamp_deps
+build matinstall-core/CMakeFiles/matinstall-core_autogen_timestamp_deps | ${cmake_ninja_workdir}matinstall-core/CMakeFiles/matinstall-core_autogen_timestamp_deps: phony matinstall-core/libmatinstall_core.a /usr/lib/qt6/libexec/moc || matinstall-core/libmatinstall_core.a matinstall-core/matinstall_core_autogen matinstall-core/matinstall_core_autogen_timestamp_deps
 
 
 #############################################
@@ -979,7 +979,7 @@ build matinstall-core/matinstall-tests/matinstall_core_tests_autogen/timestamp m
 #############################################
 # Phony custom command for matinstall-core/matinstall-tests/CMakeFiles/matinstall_core_tests_autogen_timestamp_deps
 
-build matinstall-core/matinstall-tests/CMakeFiles/matinstall_core_tests_autogen_timestamp_deps | ${cmake_ninja_workdir}matinstall-core/matinstall-tests/CMakeFiles/matinstall_core_tests_autogen_timestamp_deps: phony /usr/lib/qt6/libexec/moc matinstall-core/libmatinstall_core.a || matinstall-core/libmatinstall_core.a matinstall-core/matinstall_core_autogen matinstall-core/matinstall_core_autogen_timestamp_deps
+build matinstall-core/matinstall-tests/CMakeFiles/matinstall_core_tests_autogen_timestamp_deps | ${cmake_ninja_workdir}matinstall-core/matinstall-tests/CMakeFiles/matinstall_core_tests_autogen_timestamp_deps: phony matinstall-core/libmatinstall_core.a /usr/lib/qt6/libexec/moc || matinstall-core/libmatinstall_core.a matinstall-core/matinstall_core_autogen matinstall-core/matinstall_core_autogen_timestamp_deps
 
 
 #############################################
