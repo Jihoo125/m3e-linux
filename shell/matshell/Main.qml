@@ -40,21 +40,25 @@ Item {
         objectName: "desktopArea"
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        onPressed: (mouse) => console.log("DEBUG desktop pressed", mouse.button, mouse.x, mouse.y)
         onClicked: (mouse) => {
-            console.log("DEBUG desktop clicked", mouse.button, mouse.x, mouse.y)
             if (mouse.button === Qt.RightButton) {
-                desktopMenu.openAt(mouse.x, mouse.y)
+                // Prefer the OVERLAY surface so the menu renders above app
+                // windows; fall back to the in-scene menu when unavailable.
+                if (typeof layerShell !== "undefined" && layerShell && layerShell.hasOverlay())
+                    layerShell.openDesktopMenu(mouse.x, mouse.y)
+                else
+                    desktopMenu.openAt(mouse.x, mouse.y)
             } else {
                 desktopMenu.close()
+                if (typeof layerShell !== "undefined" && layerShell) layerShell.closeDesktopMenu()
                 root.quickSettingsVisible = false
                 root.notificationsVisible = false
             }
         }
         onDoubleClicked: (mouse) => {
-            console.log("DEBUG desktop doubleClicked", mouse.button, mouse.x, mouse.y)
             if (mouse.button === Qt.LeftButton) {
                 desktopMenu.close()
+                if (typeof layerShell !== "undefined" && layerShell) layerShell.closeDesktopMenu()
                 root.launcherVisible = true
             }
         }
@@ -130,7 +134,12 @@ Item {
     Connections {
         target: workspaces
         function onCurrentChanged() {
-            if (root.workspaceOsdArmed) workspaceOsd.show(workspaces.current + 1)
+            if (root.workspaceOsdArmed) {
+                if (typeof layerShell !== "undefined" && layerShell && layerShell.hasOverlay())
+                    layerShell.showWorkspaceOsd(workspaces.current + 1)
+                else
+                    workspaceOsd.show(workspaces.current + 1)
+            }
             root.workspaceOsdArmed = true
         }
     }

@@ -63,6 +63,13 @@ public:
     bool isMapped() const { return m_mapped; }
     QSize size() const { return m_size; }
 
+    /// Open the desktop context menu on the OVERLAY surface at (x,y) in output
+    /// coordinates. Falls back to the in-scene menu when no overlay is present.
+    Q_INVOKABLE void openDesktopMenu(int x, int y);
+    Q_INVOKABLE void closeDesktopMenu();
+    Q_INVOKABLE void showWorkspaceOsd(int workspace);
+    bool hasOverlay() const { return m_overlayView != nullptr; }
+
     bool eventFilter(QObject *watched, QEvent *event) override;
 
     /// Exposed for unit tests: XKB keysym -> Qt::Key (printable ASCII keysyms
@@ -101,6 +108,16 @@ private:
     void updateModifiers();
     void stopRepeat();
 
+    // Overlay surface (desktop menu + workspace OSD above app windows).
+    bool startOverlay();
+    void markOverlayDirty();
+    void maybeRenderOverlay();
+    void renderOverlayGrabbed(const QImage &image);
+    void commitOverlayFrame(Buffer &buffer);
+    Pool *createOverlayPool(const QSize &size);
+    void releaseOverlayPoolIfDone(Pool &pool);
+    void sendOverlayMouse(QEvent::Type type, const QPointF &pos, Qt::MouseButton button, ulong timestamp);
+
     // Wayland has no double-click event; synthesize MouseButtonDblClick from
     // two presses of the same button within the double-click interval.
     uint32_t m_lastPressTime = 0;
@@ -121,6 +138,14 @@ private:
     static void pointerMotion(void *data, wl_pointer *pointer, uint32_t time, wl_fixed_t x, wl_fixed_t y);
     static void pointerButton(void *data, wl_pointer *pointer, uint32_t serial, uint32_t time, uint32_t button, uint32_t state);
     static void pointerAxis(void *data, wl_pointer *pointer, uint32_t time, uint32_t axis, wl_fixed_t value);
+    static void overlayConfigure(void *data, zwlr_layer_surface_v1 *surface, uint32_t serial, uint32_t width, uint32_t height);
+    static void overlayClosed(void *data, zwlr_layer_surface_v1 *surface);
+    static void overlayFrameDone(void *data, wl_callback *callback, uint32_t time);
+    static void overlayBufferRelease(void *data, wl_buffer *buffer);
+    static void overlayPointerEnter(void *data, wl_pointer *pointer, uint32_t serial, wl_surface *surface, wl_fixed_t x, wl_fixed_t y);
+    static void overlayPointerLeave(void *data, wl_pointer *pointer, uint32_t serial, wl_surface *surface);
+    static void overlayPointerMotion(void *data, wl_pointer *pointer, uint32_t time, wl_fixed_t x, wl_fixed_t y);
+    static void overlayPointerButton(void *data, wl_pointer *pointer, uint32_t serial, uint32_t time, uint32_t button, uint32_t state);
     static void keyboardKeymap(void *data, wl_keyboard *keyboard, uint32_t format, int32_t fd, uint32_t size);
     static void keyboardEnter(void *data, wl_keyboard *keyboard, uint32_t serial, wl_surface *surface, wl_array *keys);
     static void keyboardLeave(void *data, wl_keyboard *keyboard, uint32_t serial, wl_surface *surface);
@@ -151,6 +176,21 @@ private:
     bool m_framePending = false;
     QSharedPointer<QQuickItemGrabResult> m_grab;
     std::vector<std::unique_ptr<Pool>> m_pools;
+
+    // Overlay surface state (menu + OSD above app windows).
+    QQuickView *m_overlayView = nullptr;
+    wl_surface *m_overlaySurface = nullptr;
+    zwlr_layer_surface_v1 *m_overlayLayerSurface = nullptr;
+    wl_callback *m_overlayFrameCallback = nullptr;
+    QSize m_overlaySize;
+    bool m_overlayConfigured = false;
+    bool m_overlayMapped = false;
+    bool m_overlayDirty = false;
+    bool m_overlayGrabInFlight = false;
+    bool m_overlayFramePending = false;
+    bool m_pointerOnOverlay = false;
+    QSharedPointer<QQuickItemGrabResult> m_overlayGrab;
+    std::vector<std::unique_ptr<Pool>> m_overlayPools;
 
     // Pointer/keyboard state.
     QPointF m_pointerPos;

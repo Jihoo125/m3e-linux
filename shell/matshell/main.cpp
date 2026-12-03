@@ -17,9 +17,21 @@
 #include "device_backend.hpp"
 #include "power_backend.hpp"
 #include "workspace_client.hpp"
+#include "layer_shell.hpp"
 
 int main(int argc, char **argv)
 {
+    // The LayerShell backend renders via grabToImage() into wl_shm buffers and
+    // feeds input through sendEvent(); it needs the offscreen QPA, not Qt's
+    // wayland platform plugin (which would create a competing xdg surface and
+    // fail if the compositor socket isn't ready yet). When the session launcher
+    // sets WAYLAND_DISPLAY we know matcomp is the display server; use offscreen
+    // and let LayerShell connect directly. Without WAYLAND_DISPLAY (dev/tests),
+    // keep the caller's QPA choice.
+    const bool hasWaylandDisplay = qEnvironmentVariableIsSet("WAYLAND_DISPLAY");
+    if (hasWaylandDisplay)
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName(QStringLiteral("matshell"));
     QObject shellServices;
@@ -45,6 +57,16 @@ int main(int argc, char **argv)
     context->setContextProperty(QStringLiteral("applicationModel"), &applications);
     context->setContextProperty(QStringLiteral("notificationServer"), &notifications);
     context->setContextProperty(QStringLiteral("workspaces"), &workspaces);
+    // The layer-shell backend is exposed so Main.qml can forward menu/OSD
+    // requests to the OVERLAY surface (above app windows). Null when running
+    // without a compositor; QML guards with typeof checks.
+    mat::LayerShell *layerShell = nullptr;
+    if (hasWaylandDisplay && mat::LayerShell::available()) {
+        layerShell = new mat::LayerShell(&view, &shellServices);
+        context->setContextProperty(QStringLiteral("layerShell"), layerShell);
+    } else {
+        context->setContextProperty(QStringLiteral("layerShell"), QVariant::fromValue(nullptr));
+    }
     if (qEnvironmentVariableIsSet("QML2_IMPORT_PATH"))
         view.engine()->addImportPath(qEnvironmentVariable("QML2_IMPORT_PATH"));
     if (qEnvironmentVariableIsSet("MAT_WALLPAPER")) applications.setWallpaper(qEnvironmentVariable("MAT_WALLPAPER"));
@@ -56,6 +78,14 @@ int main(int argc, char **argv)
         return 1;
     }
     view.show();
+    // Start the layer-shell backend (background + overlay surfaces) once the
+    // QML scene is loaded. The overlay hosts the desktop menu / workspace OSD
+    // above application windows.
+    if (layerShell && !layerShell->start()) {
+        qWarning() << "LayerShell: failed to start; falling back to in-scene overlays";
+        delete layerShell; layerShell = nullptr;
+        context->setContextProperty(QStringLiteral("layerShell"), QVariant::fromValue(nullptr));
+    }
     // XDG autostart once the shell is on screen (real desktop mechanism).
     QTimer::singleShot(2000, &applications, [&applications]() { applications.launchAutostart(); });
     qInfo() << "Shell window exposed:" << view.isExposed() << "geometry:" << view.geometry() << "platform:" << QGuiApplication::platformName();

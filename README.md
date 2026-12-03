@@ -14,7 +14,7 @@
 
 <!-- Project info -->
 ![License](https://img.shields.io/github/license/Jihoo125/m3e-linux)
-![Version](https://img.shields.io/badge/version-0.2.1-blue)
+![Version](https://img.shields.io/badge/version-0.3.2-blue)
 ![Status](https://img.shields.io/badge/status-alpha-orange)
 ![Platform](https://img.shields.io/badge/platform-x86__64-informational)
 ![Architecture](https://img.shields.io/badge/architecture-Intel%20%7C%20AMD-blue)
@@ -63,82 +63,201 @@
 ![Powered by C++](https://img.shields.io/badge/powered%20by-C++-00599C?logo=cplusplus&logoColor=white)
 ![No Telemetry](https://img.shields.io/badge/telemetry-none-success)
 
-<!-- Badge style alternatives: flat | flat-square | plastic | for-the-badge | social -->
-
 **A Material 3 desktop distribution for x86_64 Intel and AMD computers.**
 
-> **Status (2026-12-03): Alpha 0.3.1 released.** Hardening on top of 0.3.0: clean
-> production code (debug traces removed), reliable acceptance harness (complete-PPM
-> capture gating, deterministic pointer injection), normalized script line endings.
-> The 0.3.0 feature set stands: graphical installer wizard (`matinstall`), interactive
-> desktop background, and fully working workspaces (control socket + `matcompctl` +
-> panel switcher). Boots to the visible QML desktop in UEFI and BIOS QEMU with
-> end-to-end typed-input, workspace, installer and browser gates, and on VMware
-> Workstation Pro 25H2.
-> Release checklist: [`docs/ALPHA-0.3.1.md`](docs/ALPHA-0.3.1.md).
-> Live background right-click / overlay-layer menu is the next P0 item (0.3.2).
+> **Status (2026-12-03): Alpha 0.3.2 released.** Fixes the P0 live-desktop pointer
+> routing bug (layer surfaces were all parented into `top_tree_`, so the background
+> shell rendered above app windows and stole their input) and adds a true OVERLAY
+> layer surface for the desktop context menu and workspace OSD. The 0.3.x feature
+> set stands: graphical installer wizard (`matinstall`), interactive desktop
+> background, and fully working workspaces (control socket + `matcompctl` + panel
+> switcher). Boots to the visible QML desktop in UEFI and BIOS QEMU with end-to-end
+> typed-input, workspace, installer and browser gates, and on VMware Workstation
+> Pro 25H2.
+> Release checklist: [`docs/ALPHA-0.3.2.md`](docs/ALPHA-0.3.2.md).
 > The complete distribution described in the roadmap is **not** finished: the
 > music player, software center, full Settings coverage and lock screen are still
 > in progress.
 >
-> Do not install Alpha 0.1 on a production machine. Test it in a VM or on a
-> dedicated spare machine.
+> Do not install on a production machine. Test it in a VM or on a dedicated spare
+> machine.
+
+---
+
+## Table of contents
+
+- [What is Materialized Linux?](#what-is-materialized-linux)
+- [What is implemented](#what-is-implemented)
+- [Current scope versus the full vision](#current-scope-versus-the-full-vision)
+- [Requirements](#requirements)
+- [Build](#build)
+- [Run and test locally](#run-and-test-locally)
+- [Build the live ISO](#build-the-live-iso)
+- [Test in QEMU](#test-in-qemu)
+- [Running on other hypervisors](#running-on-other-hypervisors)
+- [Repository map](#repository-map)
+- [Documentation](#documentation)
+- [Release history](#release-history)
+- [Contributing](#contributing)
+- [License and upstream credits](#license-and-upstream-credits)
+
+---
+
+## What is Materialized Linux?
+
+Materialized Linux is a **real Debian 13 (trixie) based x86_64 distribution** with
+a custom Wayland compositor, a custom Material 3 desktop shell, and a suite of
+Material 3 system applications. It is not a theme, not a mockup, and not a web UI.
+Every component is a real Linux system component: the compositor speaks Wayland
+over wlroots, the shell renders QML over Qt Quick, Settings talks to
+NetworkManager/BlueZ/UPower/UDisks2/logind/timedated over D-Bus, and the installer
+wraps a safety-gated C++ engine that partitions, formats, deploys and configures a
+real disk.
+
+The design language is **Material 3 Expressive**: dynamic color derived from the
+wallpaper via a from-spec CAM16/HCT implementation (`libm3`), spring-physics motion
+tokens, press shape morphing, emphasized variable-weight typography, and a single
+token source of truth compiled into every consumer (QML, C++, GTK CSS, xrdb, icons).
+No hand-written colors anywhere in the tree.
+
+### Key principles
+
+| Principle | Implementation |
+|---|---|
+| One coherent design language | `design/tokens/*.json` → token compiler → generated artifacts for every toolkit |
+| Real dynamic color (Material You) | From-spec CAM16/HCT in `libm3`, verified against material-color-utilities fixtures |
+| Smooth animation on modest hardware | Damage-tracked scene-graph compositing; QML animations client-side; compositor animates only window geometry |
+| Everything is a real system component | No mock UI, no simulated installs, no telemetry |
+| Reproducible, scriptable build | Pinned upstream sources with SHA-256, Debian snapshot mirror pinning |
+| Installable on UEFI and legacy BIOS | GRUB 2 hybrid ISO with both `i386-pc` and `x86_64-efi` paths |
+
+---
 
 ## What is implemented
 
-- **wlroots compositor (`matcomp`)** — real Wayland server with headless and
-  hardware backends, xdg-shell windows, layer-shell surfaces, workspaces, focus,
-  snapping, maximizing, fullscreen, XKB keyboard input, pointer input,
-  wlr-screencopy screen capture, and app-launch hotkeys (Ctrl+Alt+T terminal,
-  Ctrl+Alt+B browser).
-- **Material 3 engine (`libm3`)** — CAM16/HCT color conversion, tonal palettes,
-  dynamic schemes (including the Expressive variant), wallpaper quantization,
-  seed selection, and contrast-aware color roles. No web UI or simulated values.
-- **Material 3 Expressive** — spring-physics motion tokens (under-damped spatial
-  springs, critically damped effects springs), press shape morphing, emphasized
-  variable-weight typography, and the Expressive color variant selectable in
-  Settings; covered by the `m3theme` unit test.
-- **Live theme service (`matsessiond`)** — decodes a wallpaper, extracts a seed,
-  generates light and dark schemes, writes artifacts atomically (including a
-  Firefox `userChrome.css`), and exposes theme controls over D-Bus.
-- **Material shell (`matshell`)** — top panel, application launcher and search,
-  notification service, quick settings, real volume/brightness backends, XDG
-  autostart, and a wallpaper-driven desktop.
-- **Applications** — calculator, text editor, system monitor, file manager,
-  Settings, terminal (real PTY + VT emulator), image viewer, screenshot tool
-  (wlr-screencopy), and calendar (persistent local events), all with real
-  backends and unit tests where logic exists.
-- **Browser** — Firefox ESR packaged in the image and launched through the
-  `matbrowser` wrapper with a Material 3 chrome generated from the live scheme;
-  native Wayland, dedicated profile.
-- **Installer core** — safe dry-run GPT planning, UEFI and BIOS layouts,
-  ext4/Btrfs command generation, validation, subprocess handling, and cleanup.
-- **Image pipeline** — Debian live rootfs, squashfs, GRUB hybrid UEFI/BIOS ISO,
-  and a QEMU smoke-test harness.
+### Compositor (`matcomp`)
+
+Real C++20 Wayland server over wlroots (pinned 0.15 ABI):
+
+- Headless and DRM/libinput hardware backends
+- xdg-shell windows with focus, snapping, maximizing, fullscreen
+- **Layer-shell surfaces correctly routed by layer** (BACKGROUND/BOTTOM/TOP/OVERLAY)
+  — fixed in 0.3.2; previously all layers were parented into `top_tree_`
+- Four workspaces with per-workspace scene trees, keyboard focus restoration,
+  and pointer re-hit-testing on switch
+- Control socket (`$XDG_RUNTIME_DIR/matcomp-control.sock`) + `matcompctl` CLI
+- XKB keyboard input, libinput pointer input, software cursors locked per output
+- wlr-screencopy screen capture for the screenshot tool
+- App-launch hotkeys: Ctrl+Alt+T (terminal), Ctrl+Alt+B (browser), Ctrl+Alt+I (installer)
+- Workspace hotkeys: Super+1..4, Super+Tab/Super+Shift+Tab cycle, Super+Shift+1..4 move
+- Window management: Super+arrows snap, Super+M maximize, Super+F fullscreen, Super+Q close
+
+### Material 3 engine (`libm3`)
+
+Dependency-free C++20, fully unit-testable on any host:
+
+- CAM16 forward/inverse transforms with M3 viewing conditions
+- HCT solver (bisection + Newton on the CAM16 inverse)
+- Tonal palettes (tones 0–100), core palette (primary/secondary/tertiary/neutral/error)
+- Dynamic schemes: TonalSpot, Expressive, Fidelity, Vibrant, Monochrome, Content, Neutral
+- Celebi quantization (Wu box → k-means in HCT) + Score ranking for wallpaper seeds
+- Contrast-aware color roles, temperature cache for expressive schemes
+- Token loader: resolves role → HCT → ARGB tables, emits scheme.json/theme.qml/gtk.css/xrdb
+
+### Material 3 Expressive
+
+- Spring-physics motion tokens: under-damped spatial springs, critically damped effects springs
+- Press shape morphing on buttons, spring-driven switch thumbs
+- Emphasized variable-weight typography (`fontEmphasized`, `M3Label.emphasized`)
+- Expressive color variant selectable in Settings → Appearance → Color style
+- Bounded overshoot easing for scale/opacity (raw SpringAnimation diverges on scale factors)
+
+### Live theme service (`matsessiond`)
+
+- Decodes wallpaper with Qt, downscales to ≤128×128, runs QuantizerCelebi + Score
+- Builds light + dark DynamicScheme for the user's variant/contrast choice
+- Writes artifacts atomically to `/run/user/$UID/materialized/theme/`
+- Publishes `org.materialized.Theme1` D-Bus API; pushes updates to all clients
+- Generates Firefox `userChrome.css` from the live scheme
+
+### Material shell (`matshell`)
+
+One process, multiple Wayland surfaces:
+
+- **Background layer**: wallpaper, dock, panel, launcher, quick settings, notifications
+- **Overlay layer** (new in 0.3.2): desktop context menu + workspace OSD above app windows
+- Top panel with clock, workspace chips, tray, quick-settings & notification buttons
+- Application launcher with fuzzy search
+- Notification service (`org.freedesktop.Notifications`)
+- Quick settings with real volume/brightness backends (PipeWire, kernel backlight)
+- XDG autostart (honors OnlyShowIn/NotShowIn/Hidden)
+- Right-click desktop context menu with real launch entries
+- Double-click opens launcher; single click dismisses overlays
+- Workspace chips with active emphasis + change OSD
+
+### Applications
+
+All apps share `libm3-qt` components, `libmatdbus`, and consistent `.desktop`/icons:
+
+| App | Backend | Notes |
+|---|---|---|
+| Calculator (`matcalc`) | Expression parser (shunting-yard) + history | Unit tested |
+| Text editor (`mattext`) | QTextDocument, atomic writer | Unit tested |
+| System monitor (`matsysmon`) | `/proc`, `/sys`, systemd D-Bus | Per-process list |
+| File manager (`matfiles`) | Qt file model, GIO mounts | Grid/list, tabs |
+| Settings (`matsettings`) | D-Bus: NM, BlueZ, UPower, UDisks2, logind, timedated | Real controllers |
+| Terminal (`matterminal`) | GTK4 + VTE, forkpty PTY + VT emulator | Documented exception (D-022) |
+| Image viewer (`matview`) | Qt ImageFormats, directory browsing | Metadata, navigation |
+| Screenshot (`matshot`) | wlr-screencopy-unstable-v1 client | Region/window/fullscreen |
+| Calendar (`matcal`) | Persistent JSON events | Unit tested |
+| Browser (`matbrowser`) | Firefox ESR + generated M3 chrome | Native Wayland, dedicated profile |
+| Installer (`matinstall`) | QML wizard wrapping matinstall-core | 7-step, safety-gated |
+
+### Installer
+
+Graphical wizard (`matinstall`) wrapping the safe engine (`matinstall-core`):
+
+- Welcome → Disk (real `lsblk` enumeration, live media excluded) → Options
+  (ext4 default / Btrfs, hostname/username/password) → Summary (dry-run plan,
+  password-redacted) → Confirm (erase checkbox gates Install) → Progress (live
+  subprocess stream) → Done (Reboot on click only)
+- No simulated installs, no fake progress, no telemetry
+- Openable from the live desktop menu or Ctrl+Alt+I
+- Engine independently requires `destructive:true` + `--i-understand-this-erases-data`,
+  euid 0, readable SquashFS, unmounted whole disk, full tool preflight
+
+### Image pipeline
+
+- Real Debian 13 live rootfs via debootstrap/live-build
+- squashfs root + tmpfs overlay (own initramfs hook, not casper)
+- GRUB hybrid UEFI/BIOS ISO (El Torito EFI + i386-pc boot image)
+- QEMU acceptance harness with serial gates, screendump capture, VNC input injection
+- SHA-256 + package manifest recorded per release
+
+---
 
 ## Current scope versus the full vision
 
-| Area | Alpha 0.1 | Full roadmap |
+| Area | Alpha 0.3.2 | Full roadmap |
 |---|---|---|
-| Wayland compositor | Working core, headless client test, screencopy, hotkeys | Lock, gamma/Night Light, XWayland, decorations |
-| Dynamic theming | Wallpaper → scheme → live QML theme; Expressive variant + spring motion | Full contrast/density matrix and GTK compatibility polish |
-| Desktop shell | Panel, launcher, notifications, quick settings, XDG autostart | Overview, workspaces UI, tray, OSD, gestures, lock screen |
-| Applications | 9 apps + Firefox ESR: terminal, viewer, screenshot, calendar, calculator, editor, monitor, files, Settings | Software center, music player |
-| Settings | Appearance, basic network info, hostname, timezone, keyboard, storage/about | Complete NetworkManager/BlueZ/UPower/UDisks2/PackageKit coverage |
-| Installation | Safe installer core + live ISO build | Full graphical wizard, unattended install VM matrix, real-hardware validation |
-| Platforms | x86_64, Debian 13, Wayland, systemd, GRUB hybrid UEFI/BIOS | UEFI/BIOS boot matrix and performance/accessibility sign-off |
-
+| Wayland compositor | Working core, correct layer routing, overlay surface, workspaces, control socket, screencopy, hotkeys | Lock, gamma/Night Light, XWayland, decorations, gestures |
+| Dynamic theming | Wallpaper → scheme → live QML theme; Expressive variant + spring motion | Full contrast/density matrix, GTK compatibility polish |
+| Desktop shell | Panel, launcher, notifications, quick settings, XDG autostart, overlay menu/OSD | Overview, tray, gestures, lock screen |
+| Applications | 10 apps + Firefox ESR + installer wizard | Software center, music player |
+| Settings | Appearance, basic network info, hostname, timezone, keyboard, storage/about | Complete NM/BlueZ/UPower/UDisks2/PackageKit coverage |
+| Installation | Graphical wizard + safe core + live ISO | Unattended install VM matrix, dual-boot, Btrfs snapshots, real-hardware validation |
+| Platforms | x86_64, Debian 13, Wayland, systemd, GRUB hybrid UEFI/BIOS | Performance/accessibility sign-off, real GPU validation |
 
 The remaining work is tracked in [`docs/ROADMAP.md`](docs/ROADMAP.md) and
 [`docs/TODO.md`](docs/TODO.md). [`docs/DECISIONS.md`](docs/DECISIONS.md) records
-the architecture choices. To run the live ISO on QEMU/KVM, VirtualBox, VMware,
-Hyper-V, GNOME Boxes/virt-manager or UTM, see
-[`docs/RUNNING-ON-VMS.md`](docs/RUNNING-ON-VMS.md).
+the architecture choices.
+
+---
 
 ## Requirements
 
-For development on this Windows machine, WSL2 Ubuntu is sufficient. For an ISO
-build, use a Linux host or WSL2 with the following installed:
+For development on Windows, WSL2 Ubuntu is sufficient. For an ISO build, use a
+Linux host or WSL2 with the following installed:
 
 ```bash
 bash build/bootstrap-wsl.sh --all
@@ -159,14 +278,16 @@ sudo bash build/normalize-source-times.sh
 ```
 
 Nested virtualization is optional. If `/dev/kvm` is unavailable, QEMU uses TCG
-and is slower. It can be enabled in `%USERPROFILE%\.wslconfig`:
+and is slower. Enable in `%USERPROFILE%\.wslconfig`:
 
 ```ini
 [wsl2]
 nestedVirtualization=true
 ```
 
-Then run `wsl --shutdown` from Windows and reopen WSL.
+Then `wsl --shutdown` from Windows and reopen WSL.
+
+---
 
 ## Build
 
@@ -193,9 +314,18 @@ cmake --build build/matshell --parallel
 bash build/build-core-apps.sh
 ```
 
-The individual component CMake files intentionally support development on the
-older WSL Qt 6.2 stack as well as the Debian 13 release stack. The release build
-uses Qt 6.8 and the pinned wlroots compatibility layer.
+Or use the unified preset:
+
+```bash
+cmake --preset dev
+cmake --build --preset dev -j4
+ctest --test-dir build/dev --output-on-failure
+```
+
+Presets: `dev` (Debug, all components + tests), `rel` (Release + LTO),
+`nogui` (color engine/tools only), `asan` (AddressSanitizer/UBSan).
+
+---
 
 ## Run and test locally
 
@@ -212,8 +342,8 @@ bash build/test-wayland-client.sh
 bash build/test-theme.sh
 ```
 
-This generates a scheme from `design/wallpaper/materialized-dawn.png`, loads it
-in the QML gallery, and captures a screenshot in `build/screenshots/`.
+Generates a scheme from `design/wallpaper/materialized-dawn.png`, loads it in the
+QML gallery, and captures a screenshot in `build/screenshots/`.
 
 ### Shell screenshot
 
@@ -226,26 +356,33 @@ bash build/screenshot-shell.sh
 ```bash
 bash build/test-installer.sh
 python3 -m unittest tests.unit.token_compiler_test -v
+ctest --test-dir build/matshell --output-on-failure
+ctest --test-dir build/qml --output-on-failure
 ```
 
-The installer tests cover JSON validation, UEFI/BIOS geometry, 4K alignment,
-capacity and overflow, ext4/Btrfs command generation, password redaction,
-subprocess I/O, and mount rollback. They do not touch real disks.
+### Workspace integration
+
+```bash
+bash build/test-workspaces.sh
+```
+
+Starts headless matcomp, exercises every control-socket command via matcompctl,
+asserts wrap-around, error paths, and clean shutdown.
+
+---
 
 ## Build the live ISO
-
-The ISO builder creates a real Debian rootfs and installs the locally built
-session into it. It does not use a website, screenshot, or desktop mockup.
 
 ```bash
 sudo bash platform/iso/build.sh
 ```
 
-The output is:
+Output:
 
 ```text
-build/iso/materialized-0.3.1-amd64.iso
-build/iso/materialized-0.3.1-amd64.iso.sha256
+build/iso/materialized-0.3.2-amd64.iso
+build/iso/materialized-0.3.2-amd64.iso.sha256
+build/iso/materialized-0.3.2-amd64.iso.packages
 ```
 
 The live environment uses a `materialized` account with password `materialized`.
@@ -253,34 +390,127 @@ That account is for evaluation only; change/remove it before using the image
 outside a VM. TTY1 starts the Materialized session. Other TTYs remain available
 for recovery.
 
+Fast repack after code changes (no full debootstrap):
+
+```bash
+bash build/rebuild-session-iso.sh
+```
+
+---
+
 ## Test in QEMU
 
 ```bash
-bash tests/vm/run-qemu.sh --iso build/iso/materialized-0.3.1-amd64.iso --mode uefi
-bash tests/vm/run-qemu.sh --iso build/iso/materialized-0.3.1-amd64.iso --mode bios
+bash tests/vm/run-qemu.sh --iso build/iso/materialized-0.3.2-amd64.iso --mode uefi
+bash tests/vm/run-qemu.sh --iso build/iso/materialized-0.3.2-amd64.iso --mode bios
 ```
 
-The harness writes serial logs and screenshots to `build/vm/`. It checks that
-Linux boots and that the live session reaches its session launcher. A boot log
-alone is not considered proof that the desktop works.
+The harness gates on real serial output:
+
+- `Materialized session started` + `Shell visible=1 exposed=1`
+- Typed `echo input-ok > /dev/ttyS0` executes
+- Super+2 + `matcompctl status` → `ok current=1`
+- Installer wizard opens (`matinstall: wizard started`)
+- Desktop-menu click-through (`menu-ok` on serial)
+- Firefox via Ctrl+Alt+B
+
+Screenshots and logs are saved in `build/vm/`. Use `--keep-running` to inspect
+the VM and `--timeout 360` on a slow TCG host.
+
+---
+
+## Running on other hypervisors
+
+See [`docs/RUNNING-ON-VMS.md`](docs/RUNNING-ON-VMS.md) for the full matrix:
+
+| Hypervisor | Status | Notes |
+|---|---|---|
+| QEMU/KVM (UEFI + BIOS) | ✅ verified | virtio-vga, pixman software renderer |
+| VMware Workstation Pro 25H2 | ✅ boot + input verified | SVGA II, 3D off |
+| VirtualBox 7.x | 🧪 expected | VMSVGA, 3D off |
+| Hyper-V Gen 2 | 🧪 expected | hyperv_drm, Secure Boot off |
+| GNOME Boxes / virt-manager | 🧪 expected | virtio video, UEFI |
+| UTM (Apple Silicon) | 🧪 slow emulation | x86_64 TCG, virtio-gpu-pci |
+
+Requirements: x86_64 guest, DRM/KMS virtual GPU, Secure Boot OFF, ≥2 vCPUs,
+≥3 GB RAM, 3D acceleration NOT required.
+
+---
 
 ## Repository map
 
 ```text
-libs/libm3/          Material color engine
-libs/libm3-qt/       Qt/QML theme singleton and Material controls
-compositor/matcomp/  wlroots Wayland compositor
-shell/matsessiond/   Wallpaper/theme/session service
-shell/matshell/      Panel, launcher, notifications, quick settings
-apps/                Core system applications
-installer/           Safe installation engine
-platform/            Packaging, live ISO and session integration
- design/             Material tokens and generated wallpaper
- tests/              Unit and VM tests
- docs/               Architecture, decisions, roadmap, build and task docs
+libs/libm3/              Material color engine (CAM16/HCT, palettes, schemes)
+libs/libm3-qt/           Qt/QML theme singleton and Material controls
+libs/libmatdbus/         Thin D-Bus binding layer
+compositor/matcomp/      wlroots Wayland compositor
+compositor/protocols/    Vendored Wayland XML + generated bindings
+shell/matsessiond/       Wallpaper/theme/session service
+shell/matshell/          Panel, launcher, notifications, quick settings, overlay
+apps/                    Core system applications (10 + installer)
+installer/matinstall-core/  Safe installation engine
+platform/                Packaging, live ISO, session integration, configs
+design/                  Material tokens, specs, wallpapers
+tests/                   Unit, VM, and autopilot tests
+tools/                   matcompctl, token compiler, icon build, reference checks
+build/                   Bootstrap scripts, CMake presets, CI, release automation
+docs/                    Architecture, decisions, roadmap, build, release checklists
+third_party/             Pinned upstream sources (material-color-utilities)
 ```
 
+---
+
+## Documentation
+
+Canonical documentation lives in the **Zensical docs site**:
+<https://docs.m3e.jihoo125.it.kr/> (source:
+[Jihoo125/m3e-linux-docs](https://github.com/Jihoo125/m3e-linux-docs)).
+
+The GitHub wiki is kept as a mirror. Key documents in this repo:
+
+| Document | Purpose |
+|---|---|
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System design from firmware to pixels |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | Every consequential choice with rationale |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Milestones and completion state |
+| [`docs/BUILDING.md`](docs/BUILDING.md) | Build commands that exist in the tree |
+| [`docs/RUNNING-ON-VMS.md`](docs/RUNNING-ON-VMS.md) | Hypervisor matrix and troubleshooting |
+| [`docs/TODO.md`](docs/TODO.md) | Current short-term task list |
+| [`docs/ALPHA-0.3.2.md`](docs/ALPHA-0.3.2.md) | Latest release checklist |
+| [`docs/integration/`](docs/integration/) | Desktop/workspaces/installer integration notes |
+
+Project site: <https://m3e-linux-site.vercel.app/>
+([Jihoo125/m3e-linux-site](https://github.com/Jihoo125/m3e-linux-site))
+
+---
+
+## Release history
+
+| Version | Date | Highlights | ISO SHA-256 |
+|---|---|---|---|
+| 0.3.2 | 2026-12-03 | P0 fix: correct layer routing + overlay menu/OSD | *(recorded on release)* |
+| 0.3.1 | 2026-12-03 | Hardening: debug removal, harness reliability, EOL normalization | `6d7b8ec3…` |
+| 0.3.0 | 2026-11-30 | Installer wizard, desktop interaction, workspaces | `6c21c31e…` |
+| 0.2.1 | 2026-11-21 | Input/cursor correctness, demo autostart removed | `c5d2b42c…` |
+| 0.2.0 | 2026-11-21 | Expressive motion, 4 new apps, Firefox ESR | `c7956d68…` |
+| 0.1.0 | 2026-11-19 | Runnable desktop base, UEFI+BIOS boot | `8986f897…` |
+
+Every release is committed, tagged, and pushed to
+<https://github.com/Jihoo125/m3e-linux.git> as
+`Qwen4-Max wooo <jihoo.lee@jihoo125.it.kr>` via `build/release.sh`.
+
+---
+
+## Contributing
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md). Security reports:
+[`SECURITY.md`](SECURITY.md) (email: jihoo.lee@jihoo125.it.kr).
+
+---
+
 ## License and upstream credits
+
+MIT license. See [`LICENSE.md`](LICENSE.md) and [`NOTICE.md`](NOTICE.md).
 
 Materialized Linux uses Debian, Qt, wlroots, Linux, systemd, GRUB, PipeWire,
 NetworkManager, BlueZ, UPower, UDisks2, PackageKit, Inter, and Noto. The Material

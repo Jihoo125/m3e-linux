@@ -622,7 +622,18 @@ void Server::arrange_layer(LayerSurface& layer) {
     if (state.anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM) y = box.y + box.height - height;
     else if (!(state.anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP)) y = box.y + (box.height - height) / 2;
     if (!layer.tree) {
-        auto* node = wlr_scene_surface_create(&top_tree_->node, layer.surface->surface);
+        // Parent into the tree matching the surface's requested layer. The old
+        // code put EVERY layer surface in top_tree_, so a BACKGROUND desktop
+        // shell rendered above (and stole pointer input from) app windows, and
+        // OVERLAY surfaces had no true overlay path.
+        wlr_scene_tree* parent = nullptr;
+        switch (layer.scene_layer) {
+        case ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND: parent = background_tree_; break;
+        case ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM: parent = bottom_tree_; break;
+        case ZWLR_LAYER_SHELL_V1_LAYER_TOP: parent = top_tree_; break;
+        case ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY: parent = overlay_tree_; break;
+        }
+        auto* node = wlr_scene_surface_create(&parent->node, layer.surface->surface);
         if (!node) return;
         // A wlroots scene-surface node has no public tree accessor in 0.15.
         layer.tree = reinterpret_cast<wlr_scene_tree*>(node);
@@ -635,6 +646,8 @@ void Server::arrange_layer(LayerSurface& layer) {
 
 void Server::on_layer_mapped(LayerSurface& layer) {
     arrange_layer(layer);
+    // Only keyboard-interactive layers take the seat keyboard on map. A
+    // non-interactive desktop background must not steal focus from apps.
     if (layer.surface->current.keyboard_interactive) focus_layer(layer);
     update_reserved_areas();
     apply_output_layout();
@@ -863,7 +876,12 @@ void Server::on_cursor_button(wlr_event_pointer_button* event) {
         if (event->button == BTN_LEFT && (wlr_keyboard_get_modifiers(seat_->keyboard_state.keyboard) & WLR_MODIFIER_LOGO) && focused_)
             begin_interactive(*focused_, false, WLR_EDGE_NONE);
     } else if (hit.owner && hit.owner->kind == SurfaceOwner::Kind::LayerSurface) {
-        for (auto& layer : layers_) if (&layer->owner == hit.owner) { focus_layer(*layer); break; }
+        // Only keyboard-interactive layers take the seat keyboard on click.
+        // A non-interactive desktop background must not steal focus from apps.
+        for (auto& layer : layers_) if (&layer->owner == hit.owner) {
+            if (layer->surface->current.keyboard_interactive) focus_layer(*layer);
+            break;
+        }
     } else focus_best();
     wlr_seat_pointer_notify_button(seat_, event->time_msec, event->button, event->state);
 }

@@ -6,7 +6,7 @@ Materialized Linux is alpha software. Only the latest alpha release line receive
 
 | Version | Supported |
 |---|---|
-| 0.3.x (current: 0.3.1) | Yes |
+| 0.3.x (current: 0.3.2) | Yes |
 | 0.2.x | Yes |
 | 0.2.0 and earlier (incl. 0.1.x) | No - upgrade to the latest release |
 

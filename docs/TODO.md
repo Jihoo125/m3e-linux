@@ -18,7 +18,7 @@ Legend: `[x]` implemented and verified · `[~]` in progress · `[ ]` not started
 
 ## Alpha 0.1 release blockers (all passed 2026-11-19)
 
-- [x] Produce `build/iso/materialized-0.3.1-amd64.iso` with the actual session.
+- [x] Produce `build/iso/materialized-0.3.2-amd64.iso` with the actual session.
 - [x] Boot the ISO in QEMU and capture the serial session marker (UEFI).
 - [x] Boot the ISO in QEMU and capture the serial session marker (BIOS).
 - [x] Capture a VM screenshot and inspect it for a usable desktop.

@@ -1,6 +1,6 @@
 # Running Materialized Linux on VM hypervisors
 
-**Applies to:** `materialized-0.3.1-amd64.iso` (Alpha 0.3.0) and later.
+**Applies to:** `materialized-0.3.2-amd64.iso` (Alpha 0.3.0) and later.
 **Status key:** ✅ verified by the project's acceptance harness · 🧪 expected to
 work from driver/architecture analysis, not yet exercised by the harness.
 
@@ -36,7 +36,7 @@ cp /usr/share/OVMF/OVMF_VARS_4M.fd ./OVMF_VARS.fd
 
 qemu-system-x86_64 \
   -machine q35,accel=kvm -cpu host -m 3072 -smp 2 \
-  -cdrom materialized-0.3.1-amd64.iso -boot d \
+  -cdrom materialized-0.3.2-amd64.iso -boot d \
   -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
   -drive if=pflash,format=raw,file=./OVMF_VARS.fd \
   -device virtio-vga -device virtio-rng-pci \
@@ -107,7 +107,7 @@ VBoxManage modifyvm materialized --memory 3072 --cpus 2 --ioapic on \
   --graphicscontroller vmsvga --vram 128 --firmware efi   # or: --firmware bios
 VBoxManage storagectl materialized --name IDE --add ide
 VBoxManage storageattach materialized --storagectl IDE --port 0 --device 0 \
-  --type dvddrive --medium materialized-0.3.1-amd64.iso
+  --type dvddrive --medium materialized-0.3.2-amd64.iso
 VBoxManage startvm materialized
 ```
 
@@ -133,7 +133,7 @@ svga.vramSize = "134217728"       # 128 MB
 mks.enable3d = "FALSE"            # software rendering; 3D not needed
 ethernet0.virtualDev = "e1000e"
 cdrom0.imageType = "cdrom-image"
-cdrom0.fileName = "materialized-0.3.1-amd64.iso"
+cdrom0.fileName = "materialized-0.3.2-amd64.iso"
 cdrom0.startConnected = "TRUE"
 ```
 
@@ -158,7 +158,7 @@ New-VM -Name materialized -Generation 2 -MemoryStartupBytes 3GB `
   -SwitchName "Default Switch"
 Set-VMProcessor -VMName materialized -Count 2
 Set-VMFirmware  -VMName materialized -EnableSecureBoot Off      # unsigned GRUB
-Add-VMDvdDrive  -VMName materialized -Path .\materialized-0.3.1-amd64.iso
+Add-VMDvdDrive  -VMName materialized -Path .\materialized-0.3.2-amd64.iso
 $dvd = Get-VMDvdDrive -VMName materialized
 Set-VMFirmware  -VMName materialized -FirstBootDevice $dvd
 Start-VM        -VMName materialized
@@ -270,6 +270,6 @@ image. Parallels Desktop on Apple Silicon runs ARM guests only and therefore
 Reproduce the verified rows with:
 
 ```bash
-bash tests/vm/run-qemu.sh --iso build/iso/materialized-0.3.1-amd64.iso --mode uefi
-bash tests/vm/run-qemu.sh --iso build/iso/materialized-0.3.1-amd64.iso --mode bios
+bash tests/vm/run-qemu.sh --iso build/iso/materialized-0.3.2-amd64.iso --mode uefi
+bash tests/vm/run-qemu.sh --iso build/iso/materialized-0.3.2-amd64.iso --mode bios
 ```

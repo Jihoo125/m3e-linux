@@ -7,6 +7,8 @@
 #include <QImage>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QQmlContext>
+#include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickItemGrabResult>
 #include <QQuickView>
@@ -81,6 +83,15 @@ LayerShell::~LayerShell()
         if (pool->pool) wl_shm_pool_destroy(pool->pool);
         if (pool->mapping) munmap(pool->mapping, pool->size);
     }
+    // Overlay surface resources (shares the display/seat with the background).
+    if (m_overlayFrameCallback) wl_callback_destroy(m_overlayFrameCallback);
+    for (auto &pool : m_overlayPools) {
+        for (auto &buffer : pool->buffers) if (buffer.buffer) wl_buffer_destroy(buffer.buffer);
+        if (pool->pool) wl_shm_pool_destroy(pool->pool);
+        if (pool->mapping) munmap(pool->mapping, pool->size);
+    }
+    if (m_overlayLayerSurface) zwlr_layer_surface_v1_destroy(m_overlayLayerSurface);
+    if (m_overlaySurface) wl_surface_destroy(m_overlaySurface);
     if (m_cursorBuffer) wl_buffer_destroy(m_cursorBuffer);
     if (m_cursorSurface) wl_surface_destroy(m_cursorSurface);
     if (m_pointer) wl_pointer_destroy(m_pointer);
@@ -137,6 +148,12 @@ bool LayerShell::start()
     wl_surface_commit(m_surface);
     wl_display_flush(m_display);
 
+    // A second, OVERLAY-layer surface hosts the desktop context menu and the
+    // workspace OSD so they render above application windows (the background
+    // shell surface is occluded by apps). It shares this display/seat; its
+    // pointer events are translated into the overlay QML view.
+    startOverlay();
+
     m_view->installEventFilter(this);
     m_notifier = new QSocketNotifier(wl_display_get_fd(m_display), QSocketNotifier::Read, this);
     connect(m_notifier, &QSocketNotifier::activated, this, &LayerShell::dispatchEvents);
@@ -157,12 +174,277 @@ void LayerShell::dispatchEvents()
     wl_display_dispatch_pending(m_display);
 }
 
+// --- Overlay surface (desktop menu + workspace OSD above app windows) --------
+
+bool LayerShell::startOverlay()
+{
+    if (!m_display || !m_compositor || !m_shm || !m_layerShell) return false;
+    m_overlayView = new QQuickView();
+    m_overlayView->setColor(Qt::transparent);
+    m_overlayView->setResizeMode(QQuickView::SizeRootObjectToView);
+    auto *ctx = m_overlayView->engine()->rootContext();
+    // Reuse the main shell's context properties so the overlay can launch apps
+    // and post notifications through the same real backends.
+    auto *mainCtx = m_view->engine()->rootContext();
+    for (const QString &name : {QStringLiteral("applicationModel"), QStringLiteral("notificationServer"),
+                                QStringLiteral("themeInterface"), QStringLiteral("workspaces")}) {
+        QObject *obj = mainCtx->contextProperty(name).value<QObject *>();
+        if (obj) ctx->setContextProperty(name, obj);
+    }
+    if (qEnvironmentVariableIsSet("QML2_IMPORT_PATH"))
+        m_overlayView->engine()->addImportPath(qEnvironmentVariable("QML2_IMPORT_PATH"));
+    m_overlayView->setSource(QUrl(QStringLiteral("qrc:/shell/Overlay.qml")));
+    if (m_overlayView->status() == QQuickView::Error) {
+        qWarning() << "LayerShell: overlay QML failed to load" << m_overlayView->errors();
+        delete m_overlayView; m_overlayView = nullptr;
+        return false;
+    }
+    m_overlaySurface = wl_compositor_create_surface(m_compositor);
+    m_overlayLayerSurface = zwlr_layer_shell_v1_get_layer_surface(m_layerShell, m_overlaySurface, nullptr,
+                                                                  ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "matshell-overlay");
+    const zwlr_layer_surface_v1_listener layerListener = {
+        .configure = overlayConfigure,
+        .closed = overlayClosed,
+    };
+    zwlr_layer_surface_v1_add_listener(m_overlayLayerSurface, &layerListener, this);
+    zwlr_layer_surface_v1_set_size(m_overlayLayerSurface, 0, 0);
+    zwlr_layer_surface_v1_set_anchor(m_overlayLayerSurface, kAnchorAllEdges);
+    zwlr_layer_surface_v1_set_exclusive_zone(m_overlayLayerSurface, 0);
+    zwlr_layer_surface_v1_set_keyboard_interactivity(m_overlayLayerSurface,
+        m_layerShellVersion >= 4 ? ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND
+                                 : ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
+    wl_surface_commit(m_overlaySurface);
+    wl_display_flush(m_display);
+    m_overlayView->installEventFilter(this);
+    return true;
+}
+
+void LayerShell::overlayConfigure(void *data, zwlr_layer_surface_v1 *surface, uint32_t serial, uint32_t width, uint32_t height)
+{
+    auto *self = static_cast<LayerShell *>(data);
+    zwlr_layer_surface_v1_ack_configure(surface, serial);
+    const QSize size(static_cast<int>(width), static_cast<int>(height));
+    if (size.isEmpty()) return;
+    if (self->m_overlayConfigured && size == self->m_overlaySize) return;
+    self->m_overlaySize = size;
+    self->m_overlayConfigured = true;
+    if (self->m_overlayView) self->m_overlayView->resize(size);
+    for (auto &pool : self->m_overlayPools) pool->retiring = true;
+    if (!self->createOverlayPool(size)) return;
+    self->markOverlayDirty();
+}
+
+void LayerShell::overlayClosed(void *, zwlr_layer_surface_v1 *)
+{
+    qWarning() << "LayerShell: compositor closed the overlay surface";
+}
+
+LayerShell::Pool *LayerShell::createOverlayPool(const QSize &size)
+{
+    auto pool = std::make_unique<Pool>();
+    const int stride = size.width() * 4;
+    pool->size = stride * size.height() * 2;
+    const int fd = memfd_create("matshell-overlay", MFD_CLOEXEC);
+    if (fd < 0 || ftruncate(fd, pool->size) < 0) {
+        if (fd >= 0) ::close(fd);
+        return nullptr;
+    }
+    pool->mapping = static_cast<uchar *>(mmap(nullptr, pool->size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0));
+    pool->pool = wl_shm_create_pool(m_shm, fd, pool->size);
+    ::close(fd);
+    if (pool->mapping == MAP_FAILED || !pool->pool) {
+        if (pool->mapping != MAP_FAILED) munmap(pool->mapping, pool->size);
+        return nullptr;
+    }
+    const wl_buffer_listener bufferListener = { .release = overlayBufferRelease };
+    for (int i = 0; i < 2; ++i) {
+        Buffer &buffer = pool->buffers[i];
+        buffer.data = pool->mapping + i * stride * size.height();
+        buffer.buffer = wl_shm_pool_create_buffer(pool->pool, i * stride * size.height(),
+                                                  size.width(), size.height(), stride, WL_SHM_FORMAT_ARGB8888);
+        wl_buffer_add_listener(buffer.buffer, &bufferListener, this);
+    }
+    Pool *raw = pool.get();
+    m_overlayPools.push_back(std::move(pool));
+    return raw;
+}
+
+void LayerShell::releaseOverlayPoolIfDone(Pool &pool)
+{
+    if (!pool.retiring || pool.buffers[0].busy || pool.buffers[1].busy) return;
+    for (auto &buffer : pool.buffers) if (buffer.buffer) wl_buffer_destroy(buffer.buffer);
+    if (pool.pool) wl_shm_pool_destroy(pool.pool);
+    if (pool.mapping) munmap(pool.mapping, pool.size);
+    std::erase_if(m_overlayPools, [&pool](const auto &item) { return item.get() == &pool; });
+}
+
+void LayerShell::markOverlayDirty()
+{
+    m_overlayDirty = true;
+    maybeRenderOverlay();
+}
+
+void LayerShell::maybeRenderOverlay()
+{
+    if (!m_overlayConfigured || !m_overlayDirty || m_overlayGrabInFlight || m_overlayFramePending) return;
+    if (!m_overlayView || !m_overlayView->rootObject()) return;
+    m_overlayDirty = false;
+    m_overlayGrabInFlight = true;
+    m_overlayGrab = m_overlayView->rootObject()->grabToImage();
+    if (!m_overlayGrab) { m_overlayGrabInFlight = false; return; }
+    connect(m_overlayGrab.data(), &QQuickItemGrabResult::ready, this, [this]() {
+        m_overlayGrabInFlight = false;
+        if (m_overlayGrab) renderOverlayGrabbed(m_overlayGrab->image());
+        m_overlayGrab.clear();
+    });
+}
+
+void LayerShell::renderOverlayGrabbed(const QImage &image)
+{
+    if (image.isNull() || m_overlayPools.empty()) { markOverlayDirty(); return; }
+    Pool &pool = *m_overlayPools.back();
+    Buffer *free = nullptr;
+    for (auto &buffer : pool.buffers) if (!buffer.busy) { free = &buffer; break; }
+    if (!free) { markOverlayDirty(); return; }
+    const QImage frame = image.format() == QImage::Format_ARGB32_Premultiplied
+        ? image : image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    const int stride = m_overlaySize.width() * 4;
+    const int rows = qMin(frame.height(), m_overlaySize.height());
+    const int bytes = qMin(frame.width(), m_overlaySize.width()) * 4;
+    for (int y = 0; y < rows; ++y)
+        std::memcpy(free->data + y * stride, frame.constScanLine(y), bytes);
+    commitOverlayFrame(*free);
+}
+
+void LayerShell::commitOverlayFrame(Buffer &buffer)
+{
+    wl_surface_attach(m_overlaySurface, buffer.buffer, 0, 0);
+    wl_surface_damage_buffer(m_overlaySurface, 0, 0, m_overlaySize.width(), m_overlaySize.height());
+    if (!m_overlayFramePending) {
+        m_overlayFrameCallback = wl_surface_frame(m_overlaySurface);
+        const wl_callback_listener frameListener = { .done = overlayFrameDone };
+        wl_callback_add_listener(m_overlayFrameCallback, &frameListener, this);
+        m_overlayFramePending = true;
+    }
+    wl_surface_commit(m_overlaySurface);
+    wl_display_flush(m_display);
+    buffer.busy = true;
+    if (!m_overlayMapped) {
+        m_overlayMapped = true;
+        qInfo() << "Shell overlay surface mapped geometry:" << m_overlaySize;
+    }
+}
+
+void LayerShell::overlayFrameDone(void *data, wl_callback *callback, uint32_t)
+{
+    auto *self = static_cast<LayerShell *>(data);
+    wl_callback_destroy(callback);
+    self->m_overlayFrameCallback = nullptr;
+    self->m_overlayFramePending = false;
+    self->maybeRenderOverlay();
+}
+
+void LayerShell::overlayBufferRelease(void *data, wl_buffer *buffer)
+{
+    auto *self = static_cast<LayerShell *>(data);
+    for (auto &pool : self->m_overlayPools) {
+        for (auto &item : pool->buffers) {
+            if (item.buffer == buffer) {
+                item.busy = false;
+                self->releaseOverlayPoolIfDone(*pool);
+                self->maybeRenderOverlay();
+                return;
+            }
+        }
+    }
+}
+
+void LayerShell::sendOverlayMouse(QEvent::Type type, const QPointF &pos, Qt::MouseButton button, ulong timestamp)
+{
+    if (!m_overlayView) return;
+    QMouseEvent event(type, pos, pos, button, m_buttons, m_modifiers);
+    event.setTimestamp(timestamp);
+    QCoreApplication::sendEvent(m_overlayView, &event);
+}
+
+void LayerShell::openDesktopMenu(int x, int y)
+{
+    if (!m_overlayView || !m_overlayView->rootObject()) return;
+    QObject *menu = m_overlayView->rootObject()->findChild<QObject *>(QStringLiteral("desktopMenu"));
+    if (menu) QMetaObject::invokeMethod(menu, "openAt", Q_ARG(QVariant, x), Q_ARG(QVariant, y));
+    markOverlayDirty();
+}
+
+void LayerShell::closeDesktopMenu()
+{
+    if (!m_overlayView || !m_overlayView->rootObject()) return;
+    QObject *menu = m_overlayView->rootObject()->findChild<QObject *>(QStringLiteral("desktopMenu"));
+    if (menu) QMetaObject::invokeMethod(menu, "close");
+    markOverlayDirty();
+}
+
+void LayerShell::showWorkspaceOsd(int workspace)
+{
+    if (!m_overlayView || !m_overlayView->rootObject()) return;
+    QObject *osd = m_overlayView->rootObject()->findChild<QObject *>(QStringLiteral("workspaceOsd"));
+    if (osd) QMetaObject::invokeMethod(osd, "show", Q_ARG(QVariant, workspace));
+    markOverlayDirty();
+}
+
+void LayerShell::overlayPointerEnter(void *data, wl_pointer *, uint32_t serial, wl_surface *, wl_fixed_t x, wl_fixed_t y)
+{
+    auto *self = static_cast<LayerShell *>(data);
+    self->m_enterSerial = serial;
+    self->m_pointerPos = QPointF(wl_fixed_to_double(x), wl_fixed_to_double(y));
+    self->setCursor(serial);
+    if (self->m_overlayView) {
+        QEnterEvent event(self->m_pointerPos, self->m_pointerPos, self->m_pointerPos);
+        QCoreApplication::sendEvent(self->m_overlayView, &event);
+    }
+}
+
+void LayerShell::overlayPointerLeave(void *data, wl_pointer *, uint32_t, wl_surface *)
+{
+    auto *self = static_cast<LayerShell *>(data);
+    self->m_buttons = Qt::NoButton;
+    if (self->m_overlayView) {
+        QEvent event(QEvent::Leave);
+        QCoreApplication::sendEvent(self->m_overlayView, &event);
+    }
+}
+
+void LayerShell::overlayPointerMotion(void *data, wl_pointer *, uint32_t time, wl_fixed_t x, wl_fixed_t y)
+{
+    auto *self = static_cast<LayerShell *>(data);
+    self->m_pointerPos = QPointF(wl_fixed_to_double(x), wl_fixed_to_double(y));
+    self->sendOverlayMouse(QEvent::MouseMove, self->m_pointerPos, Qt::NoButton, time);
+}
+
+void LayerShell::overlayPointerButton(void *data, wl_pointer *, uint32_t, uint32_t time, uint32_t button, uint32_t state)
+{
+    auto *self = static_cast<LayerShell *>(data);
+    const Qt::MouseButton qtButton = evdevToQtButton(button);
+    if (qtButton == Qt::NoButton) return;
+    const bool pressed = state == WL_POINTER_BUTTON_STATE_PRESSED;
+    if (pressed) {
+        self->m_buttons |= qtButton;
+        self->sendOverlayMouse(QEvent::MouseButtonPress, self->m_pointerPos, qtButton, time);
+        return;
+    }
+    self->m_buttons &= ~qtButton;
+    self->sendOverlayMouse(QEvent::MouseButtonRelease, self->m_pointerPos, qtButton, time);
+}
+
 bool LayerShell::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == m_view && event->type() == QEvent::UpdateRequest) {
         // We drive all rendering through grabToImage(); consuming the request
         // keeps the offscreen window from rendering a second, unused frame.
         markDirty();
+        return true;
+    }
+    if (m_overlayView && watched == m_overlayView && event->type() == QEvent::UpdateRequest) {
+        markOverlayDirty();
         return true;
     }
     return QObject::eventFilter(watched, event);
@@ -494,29 +776,39 @@ void LayerShell::bufferRelease(void *data, wl_buffer *buffer)
     }
 }
 
-void LayerShell::pointerEnter(void *data, wl_pointer *, uint32_t serial, wl_surface *, wl_fixed_t x, wl_fixed_t y)
+void LayerShell::pointerEnter(void *data, wl_pointer *, uint32_t serial, wl_surface *surface, wl_fixed_t x, wl_fixed_t y)
 {
     auto *self = static_cast<LayerShell *>(data);
     self->m_enterSerial = serial;
     self->m_pointerPos = QPointF(wl_fixed_to_double(x), wl_fixed_to_double(y));
+    self->m_pointerOnOverlay = (surface == self->m_overlaySurface);
     self->setCursor(serial);
-    QEnterEvent event(self->m_pointerPos, self->m_pointerPos, self->m_pointerPos);
-    QCoreApplication::sendEvent(self->m_view, &event);
+    QQuickView *target = self->m_pointerOnOverlay ? self->m_overlayView : self->m_view;
+    if (target) {
+        QEnterEvent event(self->m_pointerPos, self->m_pointerPos, self->m_pointerPos);
+        QCoreApplication::sendEvent(target, &event);
+    }
 }
 
-void LayerShell::pointerLeave(void *data, wl_pointer *, uint32_t, wl_surface *)
+void LayerShell::pointerLeave(void *data, wl_pointer *, uint32_t, wl_surface *surface)
 {
     auto *self = static_cast<LayerShell *>(data);
     self->m_buttons = Qt::NoButton;
-    QEvent event(QEvent::Leave);
-    QCoreApplication::sendEvent(self->m_view, &event);
+    QQuickView *target = (surface == self->m_overlaySurface) ? self->m_overlayView : self->m_view;
+    if (target) {
+        QEvent event(QEvent::Leave);
+        QCoreApplication::sendEvent(target, &event);
+    }
 }
 
 void LayerShell::pointerMotion(void *data, wl_pointer *, uint32_t time, wl_fixed_t x, wl_fixed_t y)
 {
     auto *self = static_cast<LayerShell *>(data);
     self->m_pointerPos = QPointF(wl_fixed_to_double(x), wl_fixed_to_double(y));
-    self->sendMouse(QEvent::MouseMove, self->m_pointerPos, Qt::NoButton, time);
+    if (self->m_pointerOnOverlay)
+        self->sendOverlayMouse(QEvent::MouseMove, self->m_pointerPos, Qt::NoButton, time);
+    else
+        self->sendMouse(QEvent::MouseMove, self->m_pointerPos, Qt::NoButton, time);
 }
 
 void LayerShell::pointerButton(void *data, wl_pointer *, uint32_t, uint32_t time, uint32_t button, uint32_t state)
@@ -525,6 +817,14 @@ void LayerShell::pointerButton(void *data, wl_pointer *, uint32_t, uint32_t time
     const Qt::MouseButton qtButton = evdevToQtButton(button);
     if (qtButton == Qt::NoButton) return;
     const bool pressed = state == WL_POINTER_BUTTON_STATE_PRESSED;
+    if (self->m_pointerOnOverlay) {
+        // The overlay hosts the menu/OSD; no double-click synthesis needed there.
+        if (pressed) self->m_buttons |= qtButton;
+        else self->m_buttons &= ~qtButton;
+        self->sendOverlayMouse(pressed ? QEvent::MouseButtonPress : QEvent::MouseButtonRelease,
+                               self->m_pointerPos, qtButton, time);
+        return;
+    }
     if (pressed) {
         // Two presses of the same button close together and close in space are
         // a double click: deliver press/release then the native DblClick that
