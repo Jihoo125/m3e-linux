@@ -143,6 +143,12 @@ bool Keyboard::handle_binding(uint32_t keycode, xkb_keysym_t keysym, uint32_t mo
         wl_display_terminate(server.display_);
         return true;
     }
+    // Alt+Tab / Alt+Shift+Tab: cycle keyboard focus through mapped windows on
+    // the current workspace (MRU order). Works with zero or one window too.
+    if (alt && keysym == XKB_KEY_Tab) {
+        server.cycle_focus(!(modifiers & WLR_MODIFIER_SHIFT));
+        return true;
+    }
     // Workspace cycling must work even with no focused window (e.g. on an
     // empty workspace right after login), so it precedes the focus guard.
     if (super && keysym == XKB_KEY_Tab) {

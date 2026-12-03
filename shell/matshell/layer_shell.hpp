@@ -68,6 +68,8 @@ public:
     Q_INVOKABLE void openDesktopMenu(int x, int y);
     Q_INVOKABLE void closeDesktopMenu();
     Q_INVOKABLE void showWorkspaceOsd(int workspace);
+    Q_INVOKABLE void showVolumeOsd(int percent, bool muted);
+    Q_INVOKABLE void showBrightnessOsd(int percent);
     bool hasOverlay() const { return m_overlayView != nullptr; }
 
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -117,6 +119,11 @@ private:
     Pool *createOverlayPool(const QSize &size);
     void releaseOverlayPoolIfDone(Pool &pool);
     void sendOverlayMouse(QEvent::Type type, const QPointF &pos, Qt::MouseButton button, ulong timestamp);
+
+    // Panel TOP-layer surface with exclusive zone (reserves space so apps don't overlap).
+    bool startPanel();
+    static void panelConfigure(void *data, zwlr_layer_surface_v1 *surface, uint32_t serial, uint32_t width, uint32_t height);
+    static void panelClosed(void *data, zwlr_layer_surface_v1 *surface);
 
     // Wayland has no double-click event; synthesize MouseButtonDblClick from
     // two presses of the same button within the double-click interval.
@@ -191,6 +198,11 @@ private:
     bool m_pointerOnOverlay = false;
     QSharedPointer<QQuickItemGrabResult> m_overlayGrab;
     std::vector<std::unique_ptr<Pool>> m_overlayPools;
+
+    // Panel TOP-layer surface (exclusive zone reserves space for the panel).
+    wl_surface *m_panelSurface = nullptr;
+    zwlr_layer_surface_v1 *m_panelLayerSurface = nullptr;
+    bool m_panelConfigured = false;
 
     // Pointer/keyboard state.
     QPointF m_pointerPos;

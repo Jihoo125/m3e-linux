@@ -65,16 +65,16 @@
 
 **A Material 3 desktop distribution for x86_64 Intel and AMD computers.**
 
-> **Status (2026-12-03): Alpha 0.3.2 released.** Fixes the P0 live-desktop pointer
-> routing bug (layer surfaces were all parented into `top_tree_`, so the background
-> shell rendered above app windows and stole their input) and adds a true OVERLAY
-> layer surface for the desktop context menu and workspace OSD. The 0.3.x feature
-> set stands: graphical installer wizard (`matinstall`), interactive desktop
+> **Status (2026-12-03): Alpha 0.3.3 released.** P1 features on top of the 0.3.2
+> P0 fix: Alt+Tab / Alt+Shift+Tab window focus cycling, real volume/brightness OSD
+> on the overlay surface (PipeWire / kernel backlight events), and a panel TOP-layer
+> exclusive zone so application windows no longer overlap the panel. The 0.3.x
+> feature set stands: graphical installer wizard (`matinstall`), interactive desktop
 > background, and fully working workspaces (control socket + `matcompctl` + panel
 > switcher). Boots to the visible QML desktop in UEFI and BIOS QEMU with end-to-end
 > typed-input, workspace, installer and browser gates, and on VMware Workstation
 > Pro 25H2.
-> Release checklist: [`docs/ALPHA-0.3.2.md`](docs/ALPHA-0.3.2.md).
+> Release checklist: [`docs/ALPHA-0.3.3.md`](docs/ALPHA-0.3.3.md).
 > The complete distribution described in the roadmap is **not** finished: the
 > music player, software center, full Settings coverage and lock screen are still
 > in progress.
@@ -380,9 +380,9 @@ sudo bash platform/iso/build.sh
 Output:
 
 ```text
-build/iso/materialized-0.3.2-amd64.iso
-build/iso/materialized-0.3.2-amd64.iso.sha256
-build/iso/materialized-0.3.2-amd64.iso.packages
+build/iso/materialized-0.3.3-amd64.iso
+build/iso/materialized-0.3.3-amd64.iso.sha256
+build/iso/materialized-0.3.3-amd64.iso.packages
 ```
 
 The live environment uses a `materialized` account with password `materialized`.
@@ -401,8 +401,8 @@ bash build/rebuild-session-iso.sh
 ## Test in QEMU
 
 ```bash
-bash tests/vm/run-qemu.sh --iso build/iso/materialized-0.3.2-amd64.iso --mode uefi
-bash tests/vm/run-qemu.sh --iso build/iso/materialized-0.3.2-amd64.iso --mode bios
+bash tests/vm/run-qemu.sh --iso build/iso/materialized-0.3.3-amd64.iso --mode uefi
+bash tests/vm/run-qemu.sh --iso build/iso/materialized-0.3.3-amd64.iso --mode bios
 ```
 
 The harness gates on real serial output:

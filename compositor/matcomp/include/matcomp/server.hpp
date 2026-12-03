@@ -47,6 +47,7 @@ public:
     int current_workspace() const { return current_workspace_; }
     int workspace_count() const { return static_cast<int>(workspace_trees_.size()); }
     void move_to_workspace(View& view, int workspace);
+    void cycle_focus(bool forward);
     void request_close();
     void launch(const std::string &command);
     void focus_view(View& view, wlr_surface* surface = nullptr);

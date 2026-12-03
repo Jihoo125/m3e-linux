@@ -16,6 +16,8 @@ Item {
     // The desktop menu instance (reuses the real DesktopMenu component).
     DesktopMenu { id: desktopMenu }
     WorkspaceOsd { id: workspaceOsd }
+    VolumeOsd { id: volumeOsd; kind: "volume" }
+    VolumeOsd { id: brightnessOsd; objectName: "brightnessOsd"; kind: "brightness"; y: parent.height - 180 }
 
     // Clicking bare overlay area (outside the menu) dismisses it. The overlay
     // surface only receives pointer events where it is the topmost surface;
@@ -36,4 +38,12 @@ Item {
         }
     }
     property bool osdArmed: false
+
+    // Real volume/brightness OSD driven by DeviceBackend property changes.
+    Connections {
+        target: devices
+        function onVolumeChanged() { volumeOsd.show(devices.volume, devices.muted) }
+        function onMutedChanged() { volumeOsd.show(devices.volume, devices.muted) }
+        function onBrightnessChanged() { brightnessOsd.show(devices.brightness, false) }
+    }
 }

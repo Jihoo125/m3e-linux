@@ -21,7 +21,7 @@ set(SHELL_SOURCES
 add_executable(desktop_smoke_test desktop_smoke_test.cpp ${SHELL_SOURCES})
 qt_add_resources(desktop_smoke_test shell_test_resources PREFIX /shell
     FILES ../Main.qml ../Panel.qml ../Launcher.qml ../QuickSettings.qml ../NotificationCenter.qml
-          ../DesktopMenu.qml ../WorkspaceOsd.qml)
+          ../DesktopMenu.qml ../WorkspaceOsd.qml ../Overlay.qml ../VolumeOsd.qml)
 target_include_directories(desktop_smoke_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(desktop_smoke_test PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus Qt6::Test matdbus)
 add_test(NAME desktop_smoke_test COMMAND desktop_smoke_test)

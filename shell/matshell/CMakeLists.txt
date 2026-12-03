@@ -33,7 +33,7 @@ add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/wlr-layer-shell-client-pr
 add_executable(matshell main.cpp application_model.cpp application_model.hpp notification_server.cpp notification_server.hpp power_backend.cpp power_backend.hpp theme_controller.cpp theme_controller.hpp device_backend.cpp device_backend.hpp workspace_client.cpp workspace_client.hpp layer_shell.cpp layer_shell.hpp
     "${CMAKE_CURRENT_BINARY_DIR}/wlr-layer-shell-client-protocol.h" "${CMAKE_CURRENT_BINARY_DIR}/wlr-layer-shell-client-protocol.c"
     "${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-client-protocol.h" "${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-client-protocol.c")
-qt_add_resources(matshell shell_resources PREFIX /shell FILES Main.qml Panel.qml Launcher.qml QuickSettings.qml NotificationCenter.qml DesktopMenu.qml WorkspaceOsd.qml Overlay.qml)
+qt_add_resources(matshell shell_resources PREFIX /shell FILES Main.qml Panel.qml Launcher.qml QuickSettings.qml NotificationCenter.qml DesktopMenu.qml WorkspaceOsd.qml Overlay.qml VolumeOsd.qml)
 target_include_directories(matshell PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(matshell PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus matdbus PkgConfig::WAYLAND_CLIENT PkgConfig::XKBCOMMON)
 include(CTest)

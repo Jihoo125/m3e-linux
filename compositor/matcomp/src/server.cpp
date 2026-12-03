@@ -772,6 +772,25 @@ void Server::remove_view(View& view) {
     focus_best();
 }
 
+void Server::cycle_focus(bool forward) {
+    // Collect mapped views on the current workspace in creation order.
+    std::vector<View*> candidates;
+    for (auto& view : views_)
+        if (view->mapped && view->workspace == current_workspace_)
+            candidates.push_back(view.get());
+    if (candidates.empty()) return;
+    if (candidates.size() == 1) { focus_view(*candidates[0]); return; }
+    // Find the currently focused view in the list; cycle from there.
+    int idx = -1;
+    for (int i = 0; i < static_cast<int>(candidates.size()); ++i)
+        if (candidates[i] == focused_) { idx = i; break; }
+    if (idx < 0) idx = forward ? -1 : 0;
+    const int next = forward
+        ? (idx + 1) % static_cast<int>(candidates.size())
+        : (idx - 1 + static_cast<int>(candidates.size())) % static_cast<int>(candidates.size());
+    focus_view(*candidates[next]);
+}
+
 void Server::request_close() { if (focused_) wlr_xdg_toplevel_send_close(focused_->surface); }
 
 void Server::launch(const std::string &command) {

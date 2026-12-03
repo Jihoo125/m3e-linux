@@ -92,6 +92,8 @@ LayerShell::~LayerShell()
     }
     if (m_overlayLayerSurface) zwlr_layer_surface_v1_destroy(m_overlayLayerSurface);
     if (m_overlaySurface) wl_surface_destroy(m_overlaySurface);
+    if (m_panelLayerSurface) zwlr_layer_surface_v1_destroy(m_panelLayerSurface);
+    if (m_panelSurface) wl_surface_destroy(m_panelSurface);
     if (m_cursorBuffer) wl_buffer_destroy(m_cursorBuffer);
     if (m_cursorSurface) wl_surface_destroy(m_cursorSurface);
     if (m_pointer) wl_pointer_destroy(m_pointer);
@@ -153,6 +155,12 @@ bool LayerShell::start()
     // shell surface is occluded by apps). It shares this display/seat; its
     // pointer events are translated into the overlay QML view.
     startOverlay();
+
+    // A third, TOP-layer surface hosts the panel with an exclusive zone so
+    // application windows are placed below it (not overlapping). The background
+    // shell still renders the panel in-scene for the offscreen/dev path; this
+    // surface reserves the space in the compositor's output layout.
+    startPanel();
 
     m_view->installEventFilter(this);
     m_notifier = new QSocketNotifier(wl_display_get_fd(m_display), QSocketNotifier::Read, this);
@@ -390,6 +398,71 @@ void LayerShell::showWorkspaceOsd(int workspace)
     if (osd) QMetaObject::invokeMethod(osd, "show", Q_ARG(QVariant, workspace));
     markOverlayDirty();
 }
+
+void LayerShell::showVolumeOsd(int percent, bool muted)
+{
+    if (!m_overlayView || !m_overlayView->rootObject()) return;
+    QObject *osd = m_overlayView->rootObject()->findChild<QObject *>(QStringLiteral("volumeOsd"));
+    if (osd) QMetaObject::invokeMethod(osd, "show", Q_ARG(QVariant, percent), Q_ARG(QVariant, muted));
+    markOverlayDirty();
+}
+
+void LayerShell::showBrightnessOsd(int percent)
+{
+    if (!m_overlayView || !m_overlayView->rootObject()) return;
+    QObject *osd = m_overlayView->rootObject()->findChild<QObject *>(QStringLiteral("brightnessOsd"));
+    if (osd) QMetaObject::invokeMethod(osd, "show", Q_ARG(QVariant, percent));
+    markOverlayDirty();
+}
+
+// --- Panel TOP-layer surface (exclusive zone) --------------------------------
+
+bool LayerShell::startPanel()
+{
+    if (!m_display || !m_compositor || !m_layerShell) return false;
+    m_panelSurface = wl_compositor_create_surface(m_compositor);
+    m_panelLayerSurface = zwlr_layer_shell_v1_get_layer_surface(m_layerShell, m_panelSurface, nullptr,
+                                                                ZWLR_LAYER_SHELL_V1_LAYER_TOP, "matshell-panel");
+    const zwlr_layer_surface_v1_listener listener = { .configure = panelConfigure, .closed = panelClosed };
+    zwlr_layer_surface_v1_add_listener(m_panelLayerSurface, &listener, this);
+    // Anchor top+left+right, height 56, exclusive zone 56: the compositor reserves
+    // this space so application windows are placed below the panel.
+    zwlr_layer_surface_v1_set_size(m_panelLayerSurface, 0, 56);
+    zwlr_layer_surface_v1_set_anchor(m_panelLayerSurface,
+        ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
+    zwlr_layer_surface_v1_set_exclusive_zone(m_panelLayerSurface, 56);
+    zwlr_layer_surface_v1_set_keyboard_interactivity(m_panelLayerSurface,
+        ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
+    // Commit a transparent 1x1 buffer so the surface maps and the exclusive zone
+    // takes effect. The actual panel pixels are rendered by the background shell.
+    const int fd = memfd_create("matshell-panel", MFD_CLOEXEC);
+    if (fd >= 0) {
+        ftruncate(fd, 4);
+        auto *data = static_cast<uchar *>(mmap(nullptr, 4, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0));
+        if (data != MAP_FAILED) {
+            data[0] = data[1] = data[2] = data[3] = 0; // transparent
+            wl_shm_pool *pool = wl_shm_create_pool(m_shm, fd, 4);
+            wl_buffer *buf = wl_shm_pool_create_buffer(pool, 0, 1, 1, 4, WL_SHM_FORMAT_ARGB8888);
+            wl_surface_attach(m_panelSurface, buf, 0, 0);
+            wl_surface_damage_buffer(m_panelSurface, 0, 0, 1, 1);
+            wl_surface_commit(m_panelSurface);
+            wl_display_flush(m_display);
+            wl_buffer_destroy(buf);
+            wl_shm_pool_destroy(pool);
+            munmap(data, 4);
+        }
+        ::close(fd);
+    }
+    return true;
+}
+
+void LayerShell::panelConfigure(void *data, zwlr_layer_surface_v1 *surface, uint32_t serial, uint32_t, uint32_t)
+{
+    zwlr_layer_surface_v1_ack_configure(surface, serial);
+    static_cast<LayerShell *>(data)->m_panelConfigured = true;
+}
+
+void LayerShell::panelClosed(void *, zwlr_layer_surface_v1 *) {}
 
 void LayerShell::overlayPointerEnter(void *data, wl_pointer *, uint32_t serial, wl_surface *, wl_fixed_t x, wl_fixed_t y)
 {

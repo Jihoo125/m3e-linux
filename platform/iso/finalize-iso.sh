@@ -5,7 +5,7 @@
 set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORK="${MAT_ISO_WORK:-/var/tmp/materialized-iso}"
-OUT="${MAT_ISO_OUTPUT:-$ROOT/build/iso/materialized-0.3.2-amd64.iso}"
+OUT="${MAT_ISO_OUTPUT:-$ROOT/build/iso/materialized-0.3.3-amd64.iso}"
 CHROOT="$WORK/chroot"
 BINARY="$WORK/binary"
 

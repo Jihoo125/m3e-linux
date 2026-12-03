@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
 project(MaterializedLinux
-  VERSION 0.3.2
+  VERSION 0.3.3
   DESCRIPTION "Materialized Linux — a Material 3 desktop distribution"
   LANGUAGES C CXX)
 
